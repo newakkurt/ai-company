@@ -66,8 +66,15 @@ jobs:
               print("Agent worker credentials: present (values hidden)")
           PY
 
-      - name: Process one queued analysis task
+      - name: Confirm GitHub Actions is the sole queue consumer
+        id: worker_mode
         if: steps.credentials.outputs.ready == 'true'
+        env:
+          READY_URL: https://ai-company-ferd.onrender.com/readyz
+        run: python -m scripts.worker_mode_guard
+
+      - name: Process one queued analysis task
+        if: steps.credentials.outputs.ready == 'true' && steps.worker_mode.outputs.run == 'true'
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
