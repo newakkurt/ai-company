@@ -110,6 +110,36 @@ class CeoReportTests(unittest.TestCase):
         self.assertNotIn("BMC webhook secret tanımsız", text)
 
 
+class TelegramCeoCommandTests(unittest.TestCase):
+    def bot(self):
+        from company.telegram import TelegramIntake
+        bot = TelegramIntake(token="t", allowed_chat_ids=["1"], store=seeded())
+        bot.send_message = MagicMock()
+        return bot
+
+    def test_ceo_command_replies_with_the_report_to_allowed_chat(self):
+        bot = self.bot()
+        with patch("company.ceo_report.urlopen", side_effect=OSError("offline")):
+            for command in ("/ceo", "/rapor"):
+                self.assertTrue(bot.handle_update({"message": {"chat": {"id": 1}, "text": command}}))
+        self.assertEqual(bot.send_message.call_count, 2)
+        text = bot.send_message.call_args.args[1]
+        self.assertIn("günlük rapor", text)
+        self.assertIn("Doğrulanmış gelir (banka girişi)", text)
+
+    def test_ceo_command_is_ignored_for_unknown_chats(self):
+        bot = self.bot()
+        self.assertFalse(bot.handle_update({"message": {"chat": {"id": 999}, "text": "/ceo"}}))
+        bot.send_message.assert_not_called()
+
+    def test_report_failure_never_leaks_details(self):
+        bot = self.bot()
+        with patch("company.ceo_report.build_report", side_effect=RuntimeError("token=SECRET")):
+            bot.handle_update({"message": {"chat": {"id": 1}, "text": "/ceo"}})
+        sent = bot.send_message.call_args.args[1]
+        self.assertEqual(sent, "Rapor oluşturulamadı: RuntimeError")
+
+
 class CeoReportCliTests(unittest.TestCase):
     def run_cli(self, configured, sent):
         out = io.StringIO()
