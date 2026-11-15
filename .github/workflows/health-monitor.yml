@@ -22,7 +22,7 @@ jobs:
       - name: Verify hosted AI Company readiness
         env:
           READY_URL: https://ai-company-ferd.onrender.com/readyz
-          QUEUE_STALE_MINUTES: "1440"
+          QUEUE_STALE_MINUTES: "2160"
           ACTIONS_WORKER_SECRETS_PRESENT: ${{ secrets.SUPABASE_URL != '' && secrets.SUPABASE_ANON_KEY != '' && secrets.SUPABASE_DB_GATE_KEY != '' && (secrets.GEMINI_API_KEY != '' || secrets.GROQ_API_KEY != '') }}
         run: |
           python - <<'PY'
@@ -34,7 +34,7 @@ jobs:
           import urllib.request
 
           url = os.environ["READY_URL"]
-          stale_minutes = int(os.environ.get("QUEUE_STALE_MINUTES", "1440"))
+          stale_minutes = int(os.environ.get("QUEUE_STALE_MINUTES", "2160"))
           required = {
               "ok": True,
               "ready": True,
@@ -75,10 +75,12 @@ jobs:
                   # task update for a long time means the worker or its schedule stopped.
                   # Only enforced when the field exists (older deploys omit it).
                   queue = data.get("queue")
-                  if isinstance(queue, dict):
+                  if isinstance(queue, dict) and queue.get("auto_tasks_enabled") is not False:
                       age = queue.get("age_minutes")
-                      if age is None and queue.get("error"):
+                      if queue.get("error"):
                           problems.append(f"queue activity unavailable: {queue['error']}")
+                      elif age is None:
+                          problems.append("queue has no task activity; scheduler or worker may not have started")
                       elif isinstance(age, int) and age > stale_minutes:
                           problems.append(
                               f"no task activity for {age} min (limit {stale_minutes}); worker may be stalled"

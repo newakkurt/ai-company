@@ -264,21 +264,24 @@ def queue_activity(now: datetime | None = None) -> dict[str, Any]:
 
     Informational only (never changes `ready`); the scheduled readiness monitor
     decides whether the age is too old. Exposes timestamps/ages, no task content.
+    `auto_tasks_enabled` lets the monitor skip the staleness check when the
+    scheduler is intentionally off (no tasks are seeded in that case).
     """
     now = now or datetime.now(timezone.utc)
+    enabled = auto_tasks_enabled()
     try:
-        rows = store.list_tasks(limit=100)
+        row = store.latest_task_activity()
     except Exception as exc:  # noqa: BLE001 - diagnostics must not break /readyz
         return {"last_task_activity_at": None, "age_minutes": None,
-                "error": type(exc).__name__}
-    times = [t for t in (_parse_activity_time(r.get("updated_at") or r.get("created_at"))
-                         for r in rows) if t]
-    if not times:
-        return {"last_task_activity_at": None, "age_minutes": None, "error": None}
-    latest = max(times)
+                "auto_tasks_enabled": enabled, "error": type(exc).__name__}
+    latest = _parse_activity_time((row or {}).get("updated_at") or (row or {}).get("created_at"))
+    if latest is None:
+        return {"last_task_activity_at": None, "age_minutes": None,
+                "auto_tasks_enabled": enabled, "error": None}
     return {
         "last_task_activity_at": latest.isoformat(),
         "age_minutes": max(0, int((now - latest).total_seconds() // 60)),
+        "auto_tasks_enabled": enabled,
         "error": None,
     }
 

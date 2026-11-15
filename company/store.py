@@ -429,6 +429,13 @@ class SupabaseTaskStore:
         item["agent_outputs"] = self.list_agent_outputs(task_id)
         return item
 
+    def latest_task_activity(self):
+        """Newest task row by updated_at (timestamps only) or None; cheap liveness probe."""
+        rows = self._request("tasks", params={
+            "select": "updated_at,created_at", "order": "updated_at.desc", "limit": "1",
+        })
+        return rows[0] if rows else None
+
     def list_tasks(self, limit: int = 20):
         rows = self._request("tasks", params={
             "select": "*", "order": "created_at.desc",
@@ -1110,6 +1117,14 @@ class TaskStore:
             ]
             item["agent_outputs"] = self.list_agent_outputs(task_id)
             return item
+
+    def latest_task_activity(self):
+        """Newest task row by updated_at (timestamps only) or None; cheap liveness probe."""
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT updated_at, created_at FROM tasks ORDER BY updated_at DESC LIMIT 1"
+            ).fetchone()
+            return dict(row) if row else None
 
     def list_tasks(self, limit: int = 20):
         with self._connect() as db:
