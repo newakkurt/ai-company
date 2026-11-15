@@ -111,6 +111,7 @@ class TelegramIntake:
                 "/agents - uzman ajan listesi\n"
                 "/tasks - son görevler\n"
                 "/report - görev özeti\n"
+                "/ceo (veya /rapor) - CEO raporu: işler, CRM, gelir, hatalar\n"
                 "/task Açıklama - yeni dry-run görev kaydı\n"
                 "/approvals - bekleyen onaylar\n"
                 "Not: Bu bot doğrudan cihaz veya dış sistem işlemi çalıştırmaz."
@@ -165,6 +166,15 @@ class TelegramIntake:
                 lines.append("- Henüz görev yok")
             lines.append("Not: Bu rapor yalnızca kayıtlı görevleri sayar; gelir veya satış doğrulaması değildir.")
             self.send_message(chat_id, "\n".join(lines)[:3800])
+            return True
+        if command in ("/ceo", "/rapor"):
+            from .ceo_report import build_report
+            readyz = os.getenv("APP_PUBLIC_URL", "https://ai-company-ferd.onrender.com").rstrip("/") + "/readyz"
+            try:
+                report = build_report(store=self.store, readyz_url=readyz)
+            except Exception as exc:  # noqa: BLE001 - never leak details into chat
+                report = f"Rapor oluşturulamadı: {type(exc).__name__}"
+            self.send_message(chat_id, report[:3800])
             return True
         if command == "/approvals":
             from .notifier import approval_keyboard, format_approval_message

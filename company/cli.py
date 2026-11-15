@@ -44,6 +44,10 @@ def main():
     trace.add_argument("--verify", action="store_true")
     sub.add_parser("telegram-poll", help="Receive allowlisted Telegram tasks")
     sub.add_parser("telegram-id", help="Show chat IDs from pending bot updates")
+    ceo = sub.add_parser("ceo-report", help="Build the daily CEO report (read-only); --send posts it to the owner on Telegram")
+    ceo.add_argument("--hours", type=int, default=24)
+    ceo.add_argument("--readyz-url", default="", help="Live /readyz URL for commerce/worker readiness")
+    ceo.add_argument("--send", action="store_true", help="Send to the owner Telegram chat")
     args = parser.parse_args()
 
     if args.command == "doctor":
@@ -142,6 +146,19 @@ def main():
             ok, reason = verify_trace(args.task_id)
             print("Trace integrity: " + ("OK" if ok else "FAILED — " + reason))
             raise SystemExit(0 if ok else 1)
+    elif args.command == "ceo-report":
+        from .ceo_report import build_report
+        from .notifier import notifier_configured, notify_owner
+        text = build_report(hours=args.hours, readyz_url=args.readyz_url or None)
+        print(text)
+        if args.send:
+            if not notifier_configured():
+                print("\nTelegram delivery skipped: TELEGRAM_BOT_TOKEN and TELEGRAM_OWNER_CHAT_ID are not set.")
+            elif not notify_owner(text):
+                print("\nTelegram delivery FAILED.")
+                raise SystemExit(1)
+            else:
+                print("\nReport delivered to the owner on Telegram.")
     elif args.command == "telegram-id":
         from .telegram import TelegramIntake
         try:

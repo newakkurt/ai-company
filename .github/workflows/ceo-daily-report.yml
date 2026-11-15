@@ -1,0 +1,40 @@
+name: Daily CEO report
+
+# Read-only: reads Supabase and the public /readyz endpoint, then posts one summary
+# to the owner on Telegram. It never consumes the task queue, sends mail or spends money.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "30 4 * * *" # 07:30 Türkiye time
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-company-ceo-daily-report
+  cancel-in-progress: false
+
+jobs:
+  ceo-report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install runtime dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Build and send the CEO report
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_DB_GATE_KEY: ${{ secrets.SUPABASE_DB_GATE_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_OWNER_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python -m company.cli ceo-report --hours 24 --readyz-url https://ai-company-ferd.onrender.com/readyz --send
