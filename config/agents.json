@@ -56,7 +56,11 @@
         "design",
         "stack",
         "integration",
-        "api"
+        "api",
+        "backup",
+        "yedekleme",
+        "recovery",
+        "resilience"
       ],
       "capabilities": [
         "architecture_review",
@@ -105,7 +109,18 @@
         "linux",
         "windows",
         "server",
-        "snmp"
+        "snmp",
+        "backup",
+        "backups",
+        "yedek",
+        "yedekleme",
+        "yedekleri",
+        "config",
+        "configuration",
+        "device",
+        "cihaz",
+        "cihazlar",
+        "cihazları"
       ],
       "capabilities": [
         "network_analysis",
@@ -223,7 +238,9 @@
         "report",
         "metric",
         "statistics",
-        "dashboard"
+        "dashboard",
+        "rapor",
+        "raporla"
       ],
       "capabilities": [
         "metric_design",
@@ -271,7 +288,11 @@
         "verify",
         "regression",
         "acceptance",
-        "bug"
+        "bug",
+        "audit",
+        "denetim",
+        "kontrol",
+        "check"
       ],
       "capabilities": [
         "test_plan",
@@ -295,7 +316,9 @@
         "privacy",
         "permission",
         "compliance",
-        "risk"
+        "risk",
+        "backup",
+        "yedekleme"
       ],
       "capabilities": [
         "threat_review",
