@@ -85,6 +85,8 @@ jobs:
           ]
           if failed:
               lines.append("Attention required: " + ", ".join(failed))
+          if warnings:
+              lines.append("Warnings: " + "; ".join(warnings))
           report = "\n".join(lines)
           print(report)
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
