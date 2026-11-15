@@ -74,12 +74,20 @@ class TelegramIntake:
             return True
         decision = "approved" if decision_code == "ok" else "rejected"
         try:
-            self.store.decide_approval_request(approval_id, decision, f"telegram:{sender_id}")
-            result = "✅ Onaylandı (tek kullanımlık)" if decision == "approved" else "❌ Reddedildi"
+            approval = self.store.decide_approval_request(approval_id, decision, f"telegram:{sender_id}")
+            result = "❌ Reddedildi"
+            if decision == "approved":
+                result = "✅ Onay kaydedildi (tek kullanımlık)"
+                if approval.get("action") == "crm.verify_company":
+                    scope = approval.get("scope_json") or {}
+                    self.store.consume_approval_request(approval_id, "crm.verify_company", scope)
+                    from .crm import verify_company
+                    company = verify_company(str(scope.get("company_id") or ""), self.store)
+                    result = f"✅ Kaynak insan tarafından doğrulandı: {company.get('company_name', scope.get('company_id'))}"
         except KeyError:
             result = "Talep bulunamadı."
-        except ValueError:
-            result = "Talep süresi dolmuş veya daha önce karara bağlanmış."
+        except (ValueError, PermissionError) as exc:
+            result = f"İşlem tamamlanmadı: {str(exc)[:130]}"
         self.answer_callback(callback.get("id"), result)
         try:
             self.send_message(chat_id, f"{result}\nTalep: {approval_id}")
@@ -108,6 +116,11 @@ class TelegramIntake:
                 chat_id,
                 "AI Company yönetim botu hazır.\n"
                 "/status - yapılandırma özeti\n"
+                "/durum - canlı /readyz kontrolü\n"
+                "/gelir - ledger, payout ve banka girişi\n"
+                "/crm - CRM hunisi ve inceleme listesi\n"
+                "/hatalar - failed ve dead-letter kayıtları\n"
+                "/incele - şirket kaynağı için butonlu insan onayı\n"
                 "/agents - uzman ajan listesi\n"
                 "/tasks - son görevler\n"
                 "/report - görev özeti\n"
@@ -133,6 +146,56 @@ class TelegramIntake:
                 "Canlı servis sağlığı bu komutla doğrulanmaz; yalnızca ayarlar gösterilir."
             ]
             self.send_message(chat_id, "\n".join(lines))
+            return True
+        if command in ("/gelir", "/crm", "/hatalar", "/durum"):
+            from . import telegram_ops
+            render = {
+                "/gelir": lambda: telegram_ops.income_report(self.store),
+                "/crm": lambda: telegram_ops.crm_report(self.store),
+                "/hatalar": lambda: telegram_ops.errors_report(self.store),
+                "/durum": telegram_ops.live_status,
+            }
+            try:
+                report = render[command]()
+            except Exception as exc:  # noqa: BLE001
+                report = f"Rapor alınamadı: {type(exc).__name__}"
+            self.send_message(chat_id, report[:3900])
+            return True
+        if command == "/incele":
+            from .telegram_ops import pending_company_reviews
+            try:
+                companies = pending_company_reviews(self.store, limit=8)
+            except Exception as exc:  # noqa: BLE001
+                self.send_message(chat_id, f"CRM inceleme kuyruğu alınamadı: {type(exc).__name__}")
+                return True
+            if not companies:
+                self.send_message(chat_id, "İnsan incelemesi bekleyen uygun şirket yok.")
+                return True
+            for company in companies:
+                scope = {"company_id": company["company_id"]}
+                pending = [
+                    item for item in self.store.list_approval_requests(status="pending", limit=100)
+                    if item.get("action") == "crm.verify_company"
+                    and (item.get("scope_json") or {}) == scope
+                ]
+                approval = pending[0] if pending else self.store.create_approval_request(
+                    "crm.verify_company", scope, f"telegram:{chat_id}", expires_hours=24
+                )
+                message = (
+                    f"🏢 {company.get('company_name', '(isimsiz)')}\n"
+                    f"Ülke: {company.get('country') or '—'} | Skor: {company.get('score', '—')}\n"
+                    f"Kaynak durumu: {company.get('source_validation_status')}\n"
+                    f"Kaynak: {company.get('source_url')}\n"
+                    f"ID: {company.get('company_id')}\n"
+                    "✅ Doğrula: kaynak insan onaylı olarak işaretlenir.\n"
+                    "❌ Reddet: inceleme talebi kapatılır."
+                )
+                keyboard = {"inline_keyboard": [[
+                    {"text": "✅ Doğrula", "callback_data": f"apv:ok:{approval['approval_id']}"},
+                    {"text": "❌ Reddet", "callback_data": f"apv:no:{approval['approval_id']}"},
+                ]]}
+                self._api("sendMessage", {"chat_id": chat_id, "text": message[:3800],
+                                          "reply_markup": json.dumps(keyboard, ensure_ascii=False)})
             return True
         if command == "/agents":
             from .agents import agent_summary
