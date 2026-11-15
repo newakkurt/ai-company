@@ -52,7 +52,21 @@ jobs:
               "Analysis-only safety": data.get("mode") == "analysis_only" and data.get("external_actions_enabled") is False,
           }
           failed = [name for name, ok in checks.items() if not ok]
-          state = "HEALTHY" if not failed else "DEGRADED"
+          mail = services.get("mail") or {}
+          telegram = services.get("telegram") or {}
+          commerce = data.get("commerce") or {}
+          warnings = []
+          if not mail.get("enabled") or not mail.get("running"):
+              warnings.append("mail loop is not running")
+          if not telegram.get("enabled") or not telegram.get("running"):
+              warnings.append("Telegram intake is not running")
+          if not commerce.get("bmc_webhook_configured") or not (
+              commerce.get("bmc_shop_mapping_configured") or commerce.get("bmc_product_mapping_configured")
+          ):
+              warnings.append("BMC webhook/product mapping is incomplete")
+          if data.get("external_actions_enabled") is not True:
+              warnings.append("external actions are intentionally disabled (analysis-only mode)")
+          state = "DEGRADED" if failed else ("HEALTHY_WITH_WARNINGS" if warnings else "HEALTHY")
           lines = [
               f"AI Company daily health: {state}",
               f"Agents: {data.get('agents', 'unknown')}/14",
@@ -62,12 +76,17 @@ jobs:
               f"Worker mode: {'embedded Render' if embedded_worker else 'GitHub Actions scheduled'}",
               f"Worker status: {'running' if worker.get('running') else ('Actions secrets configured' if actions_worker_configured else 'not configured')}; restarts={worker.get('restart_count', 0)}",
               f"Worker last restart: {worker.get('last_restart_at') or 'none recorded'}",
-              f"Mail loop: {'running' if (services.get('mail') or {}).get('running') else 'not running'}",
+              f"Mail loop: {'running' if mail.get('running') else 'not running'}; configured={bool(mail.get('configured'))}; mode={mail.get('mode', 'unknown')}",
+              f"Telegram intake: {'running' if telegram.get('running') else 'not running'}; enabled={bool(telegram.get('enabled'))}",
+              f"SMTP configured: {bool(commerce.get('smtp_configured'))}",
+              f"BMC webhook/shop mapping: {bool(commerce.get('bmc_webhook_configured'))}/{bool(commerce.get('bmc_shop_mapping_configured') or commerce.get('bmc_product_mapping_configured'))}",
               f"Safety mode: {data.get('mode', 'unknown')}; external actions={data.get('external_actions_enabled')}",
               "Checks: " + ", ".join(f"{'PASS' if ok else 'FAIL'} {name}" for name, ok in checks.items()),
           ]
           if failed:
               lines.append("Attention required: " + ", ".join(failed))
+          if warnings:
+              lines.append("Warnings: " + "; ".join(warnings))
           report = "\n".join(lines)
           print(report)
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
@@ -83,11 +102,11 @@ jobs:
         if: always()
         env:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || secrets.TELEGRAM_OWNER_CHAT_ID }}
           REPORT: ${{ steps.health.outputs.report }}
         run: |
           if [ -z "$BOT_TOKEN" ] || [ -z "$CHAT_ID" ] || [ -z "$REPORT" ]; then
-            echo "Telegram delivery skipped: TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID secrets are not configured."
+            echo "::warning::Telegram delivery skipped: set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID (or TELEGRAM_OWNER_CHAT_ID) repository secrets."
             exit 0
           fi
           python - <<'PY'
