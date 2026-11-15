@@ -29,17 +29,18 @@ def income_report(store):
         return result
     gross = totals(ledger, "gross_amount")
     provider_paid = Counter()
+    bank_total = totals(banks, "amount")
     payout_waiting = Counter()
-    settled_ids = {str(row.get("provider_payout_id") or "") for row in banks if row.get("provider_payout_id")}
     for row in payouts:
         currency = str(row.get("currency") or "USD")
         amount = float(row.get("amount") or 0)
         if str(row.get("status") or "").lower() in {"paid", "completed", "succeeded"}:
             provider_paid[currency] += amount
-            payout_id = str(row.get("provider_payout_id") or row.get("payout_id") or "")
-            if payout_id and payout_id not in settled_ids:
-                payout_waiting[currency] += amount
-    currencies = sorted(set(gross) | set(provider_paid) | set(payout_waiting) | set(bank_total)) or ["USD"]
+    # Compare provider-paid totals with independently recorded bank receipts.
+    # This is an amount-based reconciliation (not proof of a particular transfer).
+    for currency, amount in provider_paid.items():
+        payout_waiting[currency] = max(amount - bank_total[currency], 0)
+    currencies = sorted(set(gross) | set(provider_paid) | set(bank_total) | set(payout_waiting)) or ["USD"]
     lines = ["💰 GELİR RAPORU", "Banka girişi doğrulanmadan gelir sayılmaz."]
     for cur in currencies:
         lines += [
