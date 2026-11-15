@@ -24,4 +24,7 @@ restarts the free-tier instance and interrupts the live worker mid-task.
 11. **Never change** human approval gates, payment safety (webhook signature checks, idempotency) or
     external-action permissions as a side effect. Those changes need the owner's explicit approval (rule 6).
 12. **Runtime settings are part of this too.** Do not flip Render environment variables or edit approval
-    flags in the database without saying so in the PR or report; `AI_COMPANY_EMBEDDED_WORKER` must stay `true`.
+    flags in the database without saying so in the PR or report. Exactly one queue consumer may run:
+   the live mode is the scheduled GitHub Actions worker (`.github/workflows/agent-worker.yml`), so
+   `AI_COMPANY_EMBEDDED_WORKER` must stay `false` on Render. Only enable the embedded worker after the
+   Actions schedule is disabled, and only with the owner's explicit approval (see README "Worker çalışma modu").
