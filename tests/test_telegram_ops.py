@@ -15,14 +15,24 @@ class TelegramOpsReportTests(unittest.TestCase):
     def test_income_separates_ledger_payout_and_bank(self):
         store = FakeStore({
             "payment_ledger": [{"gross_amount": 100, "currency": "USD"}],
-            "provider_payouts": [{"amount": 80, "currency": "USD", "status": "paid"}],
-            "bank_settlements": [{"amount": 50, "currency": "USD"}],
+            "provider_payouts": [
+                {"amount": 80, "currency": "USD", "status": "paid", "provider_payout_id": "po-1"},
+                {"amount": 5, "currency": "USD", "status": "paid", "provider_payout_id": None},
+            ],
+            "bank_settlements": [
+                {"amount": 50, "currency": "USD", "provider_payout_id": "po-1"},
+                {"amount": 10, "currency": "USD", "provider_payout_id": None},
+            ],
         })
         report = telegram_ops.income_report(store)
         self.assertIn("Ledger kayıtlı satış (brüt): 100.00 USD", report)
-        self.assertIn("Provider payout (paid): 80.00 USD", report)
-        self.assertIn("Banka girişi: 50.00 USD", report)
-        self.assertIn("Bankaya geçmeyen (eşleşmemiş paid payout): 30.00 USD", report)
+        self.assertIn("Provider payout (paid): 85.00 USD", report)
+        self.assertIn("ID eşleşmesine göre bankaya geçmeyen payout: 30.00 USD", report)
+        self.assertIn("Payout ID bulunmayan paid payout: 5.00 USD", report)
+        self.assertIn("Banka girişi: 60.00 USD", report)
+        self.assertIn("Payout ID ile eşleşmeyen/fazla banka girişi: 10.00 USD", report)
+        self.assertIn("Toplam tutar farkı (yaklaşık): 25.00 USD", report)
+        self.assertIn("aynı currency ve provider_payout_id", report)
 
     def test_crm_report_lists_reviewable_company_and_source(self):
         store = FakeStore({"crm_companies": [{

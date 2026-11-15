@@ -22,36 +22,79 @@ def income_report(store):
     ledger = _rows(store, "payment_ledger", order="received_at.desc", limit="500")
     payouts = _rows(store, "provider_payouts", order="created_at.desc", limit="200")
     banks = _rows(store, "bank_settlements", order="received_at.desc", limit="200")
+
     def totals(rows, field):
         result = Counter()
         for row in rows:
             result[str(row.get("currency") or "USD")] += float(row.get(field) or 0)
         return result
+
     gross = totals(ledger, "gross_amount")
-    provider_paid = Counter()
     bank_total = totals(banks, "amount")
-    payout_waiting = Counter()
-    for row in payouts:
+    paid_rows = [
+        row for row in payouts
+        if str(row.get("status") or "").lower() in {"paid", "completed", "succeeded"}
+    ]
+    provider_paid = totals(paid_rows, "amount")
+    bank_by_payout = Counter()
+    for row in banks:
+        payout_id = str(row.get("provider_payout_id") or "").strip()
+        if payout_id:
+            currency = str(row.get("currency") or "USD")
+            bank_by_payout[(currency, payout_id)] += float(row.get("amount") or 0)
+
+    matched_paid_ids = set()
+    waiting_by_id = Counter()
+    payout_without_id = Counter()
+    for row in paid_rows:
         currency = str(row.get("currency") or "USD")
         amount = float(row.get("amount") or 0)
-        if str(row.get("status") or "").lower() in {"paid", "completed", "succeeded"}:
-            provider_paid[currency] += amount
-    # Compare provider-paid totals with independently recorded bank receipts.
-    # This is an amount-based reconciliation (not proof of a particular transfer).
-    for currency, amount in provider_paid.items():
-        payout_waiting[currency] = max(amount - bank_total[currency], 0)
-    currencies = sorted(set(gross) | set(provider_paid) | set(bank_total) | set(payout_waiting)) or ["USD"]
+        payout_id = str(row.get("provider_payout_id") or "").strip()
+        if not payout_id:
+            payout_without_id[currency] += amount
+            continue
+        matched_paid_ids.add((currency, payout_id))
+        waiting_by_id[currency] += max(amount - bank_by_payout[(currency, payout_id)], 0)
+
+    bank_unmatched = Counter()
+    for row in banks:
+        currency = str(row.get("currency") or "USD")
+        amount = float(row.get("amount") or 0)
+        payout_id = str(row.get("provider_payout_id") or "").strip()
+        if not payout_id or (currency, payout_id) not in matched_paid_ids:
+            bank_unmatched[currency] += amount
+    for currency, payout_id in matched_paid_ids:
+        excess = max(bank_by_payout[(currency, payout_id)] - next(
+            float(row.get("amount") or 0) for row in paid_rows
+            if str(row.get("currency") or "USD") == currency
+            and str(row.get("provider_payout_id") or "").strip() == payout_id
+        ), 0)
+        bank_unmatched[currency] += excess
+
+    currencies = sorted(
+        set(gross) | set(provider_paid) | set(bank_total) | set(waiting_by_id)
+        | set(payout_without_id) | set(bank_unmatched)
+    ) or ["USD"]
     lines = ["💰 GELİR RAPORU", "Banka girişi doğrulanmadan gelir sayılmaz."]
     for cur in currencies:
+        aggregate_gap = max(provider_paid[cur] - bank_total[cur], 0)
         lines += [
             f"{cur} — Ledger kayıtlı satış (brüt): {_money(gross[cur], cur)}",
             f"{cur} — Provider payout (paid): {_money(provider_paid[cur], cur)}",
-            f"{cur} — Provider payout bekleyen: {_money(payout_waiting[cur], cur)}",
+            f"{cur} — ID eşleşmesine göre bankaya geçmeyen payout: {_money(waiting_by_id[cur], cur)}",
+            f"{cur} — Payout ID bulunmayan paid payout: {_money(payout_without_id[cur], cur)}",
             f"{cur} — Banka girişi: {_money(bank_total[cur], cur)}",
-            f"{cur} — Bankaya geçmeyen (eşleşmemiş paid payout): {_money(payout_waiting[cur], cur)}",
+            f"{cur} — Payout ID ile eşleşmeyen/fazla banka girişi: {_money(bank_unmatched[cur], cur)}",
+            f"{cur} — Toplam tutar farkı (yaklaşık): {_money(aggregate_gap, cur)}",
         ]
-    lines.append(f"Kayıt: {len(ledger)} ledger / {len(payouts)} payout / {len(banks)} banka satırı")
-    lines.append("Not: Bankaya geçmeyen tutar payout ID eşleşmesine göre hesaplanır; eşleşmeyen ID'ler ayrıca incelenmelidir.")
+    lines.append(
+        f"Kayıt: {len(ledger)} ledger / {len(payouts)} payout / {len(banks)} banka satırı"
+    )
+    lines.append(
+        "Not: Bankaya geçmeyen payout yalnızca aynı currency ve provider_payout_id ile "
+        "eşleşen kayıtlar üzerinden hesaplanır. ID'siz payout ve eşleşmeyen banka satırları "
+        "ayrı gösterilir; toplam tutar farkı tek başına transfer mutabakatı değildir."
+    )
     return "\n".join(lines)
 
 
