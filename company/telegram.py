@@ -3,9 +3,18 @@ import json
 import os
 import time
 from urllib.parse import urlencode
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from .store import TaskStore
+
+
+class TelegramAPIError(RuntimeError):
+    def __init__(self, status, description):
+        self.status = status
+        self.description = description
+        super().__init__(f"Telegram HTTP {status}: {description}")
+
 
 class TelegramIntake:
     def __init__(self, token=None, allowed_chat_ids=None, store=None):
@@ -27,8 +36,16 @@ class TelegramIntake:
         url = f"https://api.telegram.org/bot{self.token}/{method}"
         body = urlencode(payload or {}).encode()
         request = Request(url, data=body, headers={"Content-Type": "application/x-www-form-urlencoded"})
-        with urlopen(request, timeout=timeout) as response:
-            result = json.loads(response.read().decode("utf-8"))
+        try:
+            with urlopen(request, timeout=timeout) as response:
+                result = json.loads(response.read().decode("utf-8"))
+        except HTTPError as exc:
+            try:
+                error_body = json.loads(exc.read().decode("utf-8", errors="replace"))
+                description = str(error_body.get("description") or "Telegram API request failed")[:240]
+            except Exception:
+                description = "Telegram API request failed"
+            raise TelegramAPIError(exc.code, description) from None
         if not result.get("ok"):
             raise RuntimeError(f"Telegram API returned an unsuccessful response for {method}")
         return result["result"]
@@ -190,6 +207,15 @@ class TelegramIntake:
 
     def poll_forever(self, stop_event=None):
         """Long-poll until stop_event is set. Network errors back off instead of killing the loop."""
+        try:
+            identity = self._api("getMe", timeout=15)
+            print(f"telegram: bot identity verified; username=@{identity.get('username', 'unknown')}", flush=True)
+        except TelegramAPIError as exc:
+            print(f"telegram: bot identity check failed; http_status={exc.status}; description={exc.description}", flush=True)
+            return
+        except Exception as exc:  # noqa: BLE001 - never log token-bearing exception text
+            print(f"telegram: bot identity check failed; error_type={type(exc).__name__}", flush=True)
+            return
         offset = None
         backoff = 5
         while stop_event is None or not stop_event.is_set():
@@ -199,6 +225,11 @@ class TelegramIntake:
             try:
                 updates = self._api("getUpdates", payload, timeout=35)
                 backoff = 5
+            except TelegramAPIError as exc:
+                print(f"telegram: poll failed; http_status={exc.status}; description={exc.description}", flush=True)
+                self._wait(stop_event, backoff)
+                backoff = min(backoff * 2, 60)
+                continue
             except Exception as exc:  # noqa: BLE001 - exception text may contain the bot token URL
                 print(f"telegram: poll failed; error_type={type(exc).__name__}", flush=True)
                 self._wait(stop_event, backoff)
@@ -210,7 +241,8 @@ class TelegramIntake:
                     offset = update_id + 1
                 try:
                     self.handle_update(update)
-                except Exception:
-                    # Do not print tokens, chat content, or personal data to logs.
-                    continue
+                except TelegramAPIError as exc:
+                    print(f"telegram: update reply failed; http_status={exc.status}; description={exc.description}", flush=True)
+                except Exception as exc:  # noqa: BLE001
+                    print(f"telegram: update handling failed; error_type={type(exc).__name__}", flush=True)
             self._wait(stop_event, 0.2)
