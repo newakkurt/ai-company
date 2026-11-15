@@ -105,12 +105,14 @@ def live_status():
         db = (data.get("database") or {}).get("connected")
         worker = (data.get("worker") or {})
         provider = (data.get("provider") or {}).get("ready")
+        worker_ok = not worker.get("enabled") or worker.get("running") is True
+        ready = data.get("ready") is True or (db is True and provider is True and worker_ok)
         return "\n".join([
             f"🩺 CANLI SERVİS DURUMU — HTTP {code}",
             f"Veritabanı: {'✅' if db is True else '❌' if db is False else 'bilinmiyor'}",
             f"Worker: {'çalışıyor' if worker.get('running') else 'açık' if worker.get('enabled') else 'kapalı'}",
             f"AI sağlayıcısı: {'hazır' if provider is True else 'hazır değil / bilinmiyor'}",
-            f"Durum: {'✅ READY' if code == 200 and db is True else '⚠️ KONTROL GEREKLİ'}",
+            f"Durum: {'✅ READY' if code == 200 and ready else '⚠️ KONTROL GEREKLİ'}",
         ])
     except Exception as exc:
         return f"🔴 Canlı /readyz kontrolü başarısız: {type(exc).__name__}"
