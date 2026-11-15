@@ -2,7 +2,7 @@ name: Telegram operations tests
 
 on:
   push:
-    branches: ["ai/gpt6/telegram-ops-commands"]
+    branches: ["main", "ai/gpt6/telegram-ops-commands"]
     paths:
       - "company/telegram.py"
       - "company/telegram_ops.py"
