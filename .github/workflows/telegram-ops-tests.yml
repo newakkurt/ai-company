@@ -1,6 +1,13 @@
 name: Telegram operations tests
 
 on:
+  push:
+    branches: ["ai/gpt6/telegram-ops-commands"]
+    paths:
+      - "company/telegram.py"
+      - "company/telegram_ops.py"
+      - "tests/test_telegram*.py"
+      - ".github/workflows/telegram-ops-tests.yml"
   pull_request:
     paths:
       - "company/telegram.py"
