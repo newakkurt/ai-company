@@ -30,14 +30,15 @@ def income_report(store):
     gross = totals(ledger, "gross_amount")
     provider_paid = Counter()
     payout_waiting = Counter()
+    settled_ids = {str(row.get("provider_payout_id") or "") for row in banks if row.get("provider_payout_id")}
     for row in payouts:
         currency = str(row.get("currency") or "USD")
         amount = float(row.get("amount") or 0)
         if str(row.get("status") or "").lower() in {"paid", "completed", "succeeded"}:
             provider_paid[currency] += amount
-        else:
-            payout_waiting[currency] += amount
-    bank_total = totals(banks, "amount")
+            payout_id = str(row.get("provider_payout_id") or row.get("payout_id") or "")
+            if payout_id and payout_id not in settled_ids:
+                payout_waiting[currency] += amount
     currencies = sorted(set(gross) | set(provider_paid) | set(payout_waiting) | set(bank_total)) or ["USD"]
     lines = ["💰 GELİR RAPORU", "Banka girişi doğrulanmadan gelir sayılmaz."]
     for cur in currencies:
@@ -46,10 +47,10 @@ def income_report(store):
             f"{cur} — Provider payout (paid): {_money(provider_paid[cur], cur)}",
             f"{cur} — Provider payout bekleyen: {_money(payout_waiting[cur], cur)}",
             f"{cur} — Banka girişi: {_money(bank_total[cur], cur)}",
-            f"{cur} — Bankaya geçmeyen (paid payout eksi banka): {_money(max(0, provider_paid[cur]-bank_total[cur]), cur)}",
+            f"{cur} — Bankaya geçmeyen (eşleşmemiş paid payout): {_money(payout_waiting[cur], cur)}",
         ]
     lines.append(f"Kayıt: {len(ledger)} ledger / {len(payouts)} payout / {len(banks)} banka satırı")
-    lines.append("Not: Banka eşlemesi payout ID ile ayrıca mutabakat gerektirir; bu rapor otomatik muhasebe kaydı oluşturmaz.")
+    lines.append("Not: Bankaya geçmeyen tutar payout ID eşleşmesine göre hesaplanır; eşleşmeyen ID'ler ayrıca incelenmelidir.")
     return "\n".join(lines)
 
 
