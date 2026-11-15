@@ -1,23 +1,23 @@
 # Roadmap and production gates
 
-Status snapshot: 2026-11-14, after Groq retry fix, scheduler queue repair, Python 3.12 runtime pin, and approval-safe legacy recovery.
+Status snapshot: 2026-11-15, after single-consumer worker guard, queue-liveness monitoring, and live worker documentation alignment.
 
 ## Live integration status
 
 - [x] Approval engine, quota-aware scheduler, durable product releases, CRM source validation, authenticated mail and secure BMC fulfillment are merged into `main`.
 - [x] Render deployment for the integrated main branch completed successfully.
-- [x] Hosted readiness monitor previously passed: 14 agents, Supabase connected, analysis-only mode. The embedded worker is now intentionally disabled in favor of the scheduled Actions consumer.
+- [x] Hosted readiness and Render deployment checks passed for the current main branch; runtime remains analysis-only with external actions disabled.
 - [x] Supabase migrations through `20261112145112_product_download_rpc_security_invoker` were previously applied (20 recorded migrations); the 2026-11-13 performance SQL was applied directly and its idempotent migration file is committed for future environments.
 - [x] RLS is enabled on approval, product, mail, CRM, membership and payment tables; latest Supabase security advisor returned zero lints.
 - [x] Python 3.10, 3.11 and 3.12 CI passed on commit `10767e37a16dd2319c2183a34914f8dfdedae80b`; product ZIP persistence regression tests are included.
-- [x] GitHub Actions is the selected queue consumer; Render embedded worker has been switched off to prevent two consumers racing on the same queue.
+- [x] Single-consumer guard is deployed: Render embedded worker is the primary consumer when `/readyz` reports `worker.enabled=true` or `worker.running=true`; GitHub Actions skips queue processing in that case. Actions only acts as a fail-closed fallback when readiness explicitly reports the embedded worker disabled.
 
 ## Verified production snapshot
 
-- Render service: `https://ai-company-ferd.onrender.com`; deployment `dep-dbs4d7vj5k9c73ehtar0` is live on commit `858d1495a31fe038cef8254a61624fda19ecd329`. Latest hosted readiness monitor passed at 11:32 UTC+3.
+- Render service: `https://ai-company-ferd.onrender.com`; latest verified deployment `dep-dbskl0h5efls73esn6r0` is live on commit `f2c96e4aa4df63d5f7a3e45403c33ac310ef1b0d` (2026-11-15 06:01:52 UTC).
 - Render deployment failure root cause: the platform defaulted to Python 3.14.10 while the project CI/runtime target is Python 3.12; the repository now pins Python 3.12 and the subsequent deployment succeeded.
-- Worker mode: GitHub Actions scheduled `python -m company.worker --once`; `/readyz` confirms Render worker `enabled=false`, `running=false`, `mode=disabled`, and `worker_mode=github_actions_schedule`.
-- Provider: GitHub Actions selected Groq directly (`openai/gpt-oss-20b`). The dedicated task `smoke-groq-provider-20261113-1900` completed with four persisted outputs, proving a real Groq-backed call. The 2026-11-14 worker also selected Groq. A Groq phantom-tool-call HTTP 400 fix is deployed; the affected Instagram draft is eligible for a bounded retry after its 30-minute cooldown. Worker cron `*/5` and manual `workflow_dispatch` are configured; scheduled worker runs have been observed. Render's embedded worker remains off.
+- Worker mode: Render embedded worker owns the queue (`AI_COMPANY_EMBEDDED_WORKER=true`); GitHub Actions scheduled runs first call `/readyz` and skip processing while the embedded worker is enabled/running. If readiness is unavailable or ambiguous, the Actions fallback fails closed and does not consume tasks.
+- Provider: the dedicated task `smoke-groq-provider-20261113-1900` completed with four persisted outputs, proving a real Groq-backed call. GitHub Actions fallback is configured to use Groq (`openai/gpt-oss-20b`) if Render's embedded worker is explicitly disabled. The deployed primary worker is Render embedded; the GitHub Actions workflow skips queue processing while `/readyz` reports the embedded worker enabled/running. A Groq phantom-tool-call HTTP 400 fix is deployed; the affected Instagram draft is eligible for a bounded retry after its 30-minute cooldown.
 - Supabase CRM: 16 companies were checked in bounded batches: 10 `reachable_match`, 2 `reachable_no_match`, 2 `too_large`, 2 `unreachable`. A reachable match is source evidence, not human identity/legal approval; all remain in `new` stage. Live table inspection also shows 16 draft offers, 16 pending follow-ups, and no CRM contacts yet; these are drafts/work items, not qualified customers or sent proposals.
 - Queue at latest direct Supabase inspection (2026-11-14 14:35 UTC+3): 20 completed (13 unapproved dry-run, 7 approval-gated), 20 failed (all approval-gated), 1 planned and 1 running (both approval_required=false, execution_mode=dry_run), and 15 dead-letter records. The running product-factory analysis has six agent outputs saved; it remains analysis-only with external actions disabled. No approval-gated failure was retried.
 - Commerce: `NetCmd ConfigGuard Lite` (`prd-1cdfbb2727ef`, v1.0.0) remains `review_required`; its rebuilt 6,352-byte ZIP is verified with SHA-256 `6b22dc7716d94df99df0f0596afa4d658ce706741d08e99f77dd169af62ad206`. Offline Docker QA passed (static scan plus 5 tests, network disabled). Payment events, ledger entries, memberships, entitlements and bank settlements remain 0. `/readyz` confirms BMC webhook/product mappings, SMTP and Telegram owner notifications are not configured; mail remains draft-only. No paid sale or buyer delivery has been proven.
@@ -25,7 +25,7 @@ Status snapshot: 2026-11-14, after Groq retry fix, scheduler queue repair, Pytho
 
 ## Required before autonomous operation
 
-1. [x] Use GitHub Actions as the sole queue consumer; Render embedded worker has been disabled. Latest workflow logs confirm Supabase and Groq secrets are present.
+1. [x] Use Render embedded worker as the primary queue consumer. GitHub Actions is a fail-closed fallback guarded by `/readyz`; a real Actions run logged `paused (embedded_worker_is_owner)`.
 2. [x] Verify Groq end-to-end: the dedicated Groq smoke task completed with four persisted agent outputs. Worker logs confirm `provider_route=groq` and task completion. The Turkish SEO article and three-email educational sequence were generated and persisted by the content agent in analysis-only mode; neither was published or sent.
 3. [ ] Recover only eligible failed/dead-letter tasks in bounded batches after provider verification; preserve all original events and outputs. Approval-required tasks remain blocked. Retry and stale-lease recovery now recheck `approval_required=false` in both selection and conditional update.
 4. [x] Run the 16-source verification backfill. Human review is still required for no-match, too-large and unreachable records, and before any outreach.
