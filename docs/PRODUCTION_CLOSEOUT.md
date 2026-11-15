@@ -1,5 +1,20 @@
 # AI Company — Production closeout runbook
 
+## Verified live snapshot — 2026-11-15
+
+Read-only checks against the connected Render and Supabase workspaces found:
+
+- Render web service is not suspended; latest production deploy is live on `main`. Recent logs show `/readyz` returning HTTP 200 and the embedded worker polling Supabase every 15 seconds.
+- The queue is currently idle, not processing a task. Supabase contains 32 completed and 14 failed tasks, plus 15 dead-letter records. The 15 dead letters report Gemini HTTP 429 / `RESOURCE_EXHAUSTED` quota exhaustion. The 14 failed tasks are approval-gated (`approval_required=true`); do not retry them automatically.
+- All 14 specialist IDs have persisted outputs (199 output rows total), which proves each role has produced output at least once, not that all 14 are currently running concurrently.
+- ConfigGuard Lite 1.0.0 (`prd-1cdfbb2727ef`) is already `approved_for_sale`; artifact size is 6,352 bytes and SHA-256 is `6b22dc7716d94df99df0f0596afa4d658ce706741d08e99f77dd169af62ad206`. Do not request publication approval again for this unchanged artifact. Still verify the exact BMC Shop mapping and an end-to-end controlled purchase/delivery.
+- Payment ledger, provider payout, and bank settlement tables each contain zero rows. No sale, payout, or bank receipt is evidenced yet.
+- CRM has 16 companies, all in `new`; 10 source checks are `reachable_match`, 2 `reachable_no_match`, 2 `too_large`, and 2 `unreachable`. There are 16 draft offers and 16 pending follow-ups. These are drafts, not contacted prospects or revenue.
+- There are 9 consumed approvals (8 `crm.verify_company`, 1 `publish_product`) and 16 expired `human_review` requests.
+- The old mailbox error burst predates the latest deploy; no mailbox or Telegram log entries were found in the 17:00–18:25 UTC window. Absence of logs does not prove those integrations are configured or operational.
+
+The current priority is to restore a usable provider path (verify Groq fallback configuration and run a harmless smoke task), then review failed/dead-letter tasks individually. Do not bulk-retry or alter provider secrets without owner-controlled configuration.
+
 This runbook separates code that is already present from live operations that still need owner-controlled credentials, configuration, approval, or evidence. Do not mark a gate complete because a variable merely exists: verify the corresponding live transaction or persisted result.
 
 ## Current architecture truth
