@@ -50,7 +50,7 @@ class TelegramOpsReportTests(unittest.TestCase):
     def test_readyz_reports_live_health(self):
         response = Mock()
         response.status = 200
-        response.read.return_value = b'{"database":{"connected":true},"worker":{"enabled":true,"running":true},"provider":{"ready":true}}'
+        response.read.return_value = b'{"ready":true,"database":{"connected":true},"worker":{"enabled":true,"running":true},"provider":{"ready":true}}'
         response.__enter__ = Mock(return_value=response)
         response.__exit__ = Mock(return_value=False)
         with patch("company.telegram_ops.urlopen", return_value=response):
