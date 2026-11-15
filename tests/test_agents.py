@@ -18,6 +18,16 @@ class AgentRegistryTests(unittest.TestCase):
         self.assertEqual(routed[0], "ceo")
         self.assertIn("network_infrastructure", routed)
 
+
+    def test_turkish_network_backup_task_routes_cross_functional_review(self):
+        routed = route_task("Ağ cihazlarının konfigürasyon yedeklerini analiz et, riskleri denetle ve raporla")
+        self.assertEqual(routed[0], "ceo")
+        self.assertIn("network_infrastructure", routed)
+        self.assertIn("technology_architect", routed)
+        self.assertIn("security_compliance", routed)
+        self.assertIn("qa_testing", routed)
+        self.assertIn("data_analytics", routed)
+
     def test_finance_task_routes_to_cfo(self):
         routed = route_task("Reconcile monthly BMC subscription revenue, payment fees and settlement")
         self.assertIn("finance_revenue_ops", routed)
