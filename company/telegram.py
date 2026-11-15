@@ -116,11 +116,11 @@ class TelegramIntake:
                 chat_id,
                 "AI Company yönetim botu hazır.\n"
                 "/status - yapılandırma özeti\n"
-                "/durum - canlı /readyz kontrolü\\n"
-                "/gelir - ledger, payout ve banka girişi\\n"
-                "/crm - CRM hunisi ve inceleme listesi\\n"
-                "/hatalar - failed ve dead-letter kayıtları\\n"
-                "/incele - şirket kaynağı için butonlu insan onayı\\n"
+                "/durum - canlı /readyz kontrolü\n"
+                "/gelir - ledger, payout ve banka girişi\n"
+                "/crm - CRM hunisi ve inceleme listesi\n"
+                "/hatalar - failed ve dead-letter kayıtları\n"
+                "/incele - şirket kaynağı için butonlu insan onayı\n"
                 "/agents - uzman ajan listesi\n"
                 "/tasks - son görevler\n"
                 "/report - görev özeti\n"
@@ -182,12 +182,12 @@ class TelegramIntake:
                     "crm.verify_company", scope, f"telegram:{chat_id}", expires_hours=24
                 )
                 message = (
-                    f"🏢 {company.get('company_name', '(isimsiz)')}\\n"
-                    f"Ülke: {company.get('country') or '—'} | Skor: {company.get('score', '—')}\\n"
-                    f"Kaynak durumu: {company.get('source_validation_status')}\\n"
-                    f"Kaynak: {company.get('source_url')}\\n"
-                    f"ID: {company.get('company_id')}\\n"
-                    "✅ Doğrula: kaynak insan onaylı olarak işaretlenir.\\n"
+                    f"🏢 {company.get('company_name', '(isimsiz)')}\n"
+                    f"Ülke: {company.get('country') or '—'} | Skor: {company.get('score', '—')}\n"
+                    f"Kaynak durumu: {company.get('source_validation_status')}\n"
+                    f"Kaynak: {company.get('source_url')}\n"
+                    f"ID: {company.get('company_id')}\n"
+                    "✅ Doğrula: kaynak insan onaylı olarak işaretlenir.\n"
                     "❌ Reddet: inceleme talebi kapatılır."
                 )
                 keyboard = {"inline_keyboard": [[
