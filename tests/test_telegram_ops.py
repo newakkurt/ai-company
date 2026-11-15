@@ -22,7 +22,7 @@ class TelegramOpsReportTests(unittest.TestCase):
         self.assertIn("Ledger kayıtlı satış (brüt): 100.00 USD", report)
         self.assertIn("Provider payout (paid): 80.00 USD", report)
         self.assertIn("Banka girişi: 50.00 USD", report)
-        self.assertIn("Bankaya geçmeyen", report)
+        self.assertIn("Bankaya geçmeyen (eşleşmemiş paid payout): 30.00 USD", report)
 
     def test_crm_report_lists_reviewable_company_and_source(self):
         store = FakeStore({"crm_companies": [{
