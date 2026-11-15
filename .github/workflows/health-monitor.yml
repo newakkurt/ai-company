@@ -22,6 +22,7 @@ jobs:
       - name: Verify hosted AI Company readiness
         env:
           READY_URL: https://ai-company-ferd.onrender.com/readyz
+          QUEUE_STALE_MINUTES: "1440"
           ACTIONS_WORKER_SECRETS_PRESENT: ${{ secrets.SUPABASE_URL != '' && secrets.SUPABASE_ANON_KEY != '' && secrets.SUPABASE_DB_GATE_KEY != '' && (secrets.GEMINI_API_KEY != '' || secrets.GROQ_API_KEY != '') }}
         run: |
           python - <<'PY'
@@ -33,6 +34,7 @@ jobs:
           import urllib.request
 
           url = os.environ["READY_URL"]
+          stale_minutes = int(os.environ.get("QUEUE_STALE_MINUTES", "1440"))
           required = {
               "ok": True,
               "ready": True,
@@ -69,6 +71,18 @@ jobs:
                   worker_ok = worker.get("running") is True if embedded_worker else actions_worker_configured
                   if not worker_ok:
                       problems.append("no healthy single worker consumer is configured")
+                  # Liveness: the scheduler creates daily playbook tasks, so a queue with no
+                  # task update for a long time means the worker or its schedule stopped.
+                  # Only enforced when the field exists (older deploys omit it).
+                  queue = data.get("queue")
+                  if isinstance(queue, dict):
+                      age = queue.get("age_minutes")
+                      if age is None and queue.get("error"):
+                          problems.append(f"queue activity unavailable: {queue['error']}")
+                      elif isinstance(age, int) and age > stale_minutes:
+                          problems.append(
+                              f"no task activity for {age} min (limit {stale_minutes}); worker may be stalled"
+                          )
                   if not any(provider.get(name) is True for name in ("gemini", "groq", "ollama")):
                       problems.append("no AI provider is configured")
                   if not isinstance(provider.get("model"), str) or not provider["model"].strip():
