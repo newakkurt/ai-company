@@ -24,4 +24,7 @@ restarts the free-tier instance and interrupts the live worker mid-task.
 11. **Never change** human approval gates, payment safety (webhook signature checks, idempotency) or
     external-action permissions as a side effect. Those changes need the owner's explicit approval (rule 6).
 12. **Runtime settings are part of this too.** Do not flip Render environment variables or edit approval
-    flags in the database without saying so in the PR or report; `AI_COMPANY_EMBEDDED_WORKER` must stay `true`.
+    flags in the database without saying so in the PR or report. Exactly one queue consumer may run:
+    the current live mode is Render's embedded worker, so `AI_COMPANY_EMBEDDED_WORKER` must stay `true`.
+    GitHub Actions is a fail-closed fallback and must skip queue processing while `/readyz` reports the
+    embedded worker enabled or running. Change the owner mode only after checking the live `/readyz` state.
