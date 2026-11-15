@@ -48,10 +48,10 @@ def income_report(store):
             f"{cur} — Provider payout (paid): {_money(provider_paid[cur], cur)}",
             f"{cur} — Provider payout bekleyen: {_money(payout_waiting[cur], cur)}",
             f"{cur} — Banka girişi: {_money(bank_total[cur], cur)}",
-            f"{cur} — Bankaya geçmeyen (eşleşmemiş paid payout): {_money(payout_waiting[cur], cur)}",
+            f"{cur} — Paid payout ile banka toplamı farkı (yaklaşık): {_money(payout_waiting[cur], cur)}",
         ]
     lines.append(f"Kayıt: {len(ledger)} ledger / {len(payouts)} payout / {len(banks)} banka satırı")
-    lines.append("Not: Bankaya geçmeyen tutar payout ID eşleşmesine göre hesaplanır; eşleşmeyen ID'ler ayrıca incelenmelidir.")
+    lines.append("Not: Fark, paid payout ve banka kayıtlarının toplam tutarları karşılaştırılarak hesaplanır; payout/transfer ID bazında mutabakat değildir. Banka satırları eksik veya başka ödemeleri içeriyorsa sonuç değişebilir.")
     return "\n".join(lines)
 
 
