@@ -50,13 +50,14 @@ Gerekli temel değişkenler:
 
 ### Worker çalışma modu
 
-Aynı anda yalnızca **tek queue consumer** çalışmalıdır. Canlı ortamın seçili modu GitHub Actions scheduled worker'dır.
+Aynı anda yalnızca **tek queue consumer** çalışmalıdır. 15 Kasım 2026 tarihinde canlı `/readyz` kontrolü `worker.enabled=true` ve `worker.running=true` döndürdüğü için doğrulanan aktif mod Render embedded worker'dır.
 
-- Render Environment: `AI_COMPANY_EMBEDDED_WORKER=false` (Render web servisi API/dashboard olarak kalır).
-- Repository Actions Secrets: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_DB_GATE_KEY` ve `GROQ_API_KEY`; Gemini anahtarı opsiyoneldir.
-- `.github/workflows/agent-worker.yml` her 5 dakikada bir en fazla bir görevi işler; ayrıca GitHub Actions ekranından **Run workflow** ile elle tetiklenebilir. GitHub zamanlayıcısı kesin zaman garantisi vermez.
-- Son doğrulanan Actions logunda Groq anahtarı mevcut, Gemini anahtarı boştu; worker bu durumda Groq'u doğrudan seçer.
-- Render embedded worker'ı etkinleştirmek istersen önce Actions schedule'ı kapat; iki consumer aynı anda çalıştırılmamalıdır.
+- Render Environment: `AI_COMPANY_EMBEDDED_WORKER=true` (canlı servis bu modda çalışıyor; izinsiz kapatma).
+- Render embedded worker, Supabase kuyruğunu 15 saniyede bir kontrol eder.
+- GitHub Actions workflow'u her 5 dakikada bir çalışır ancak önce `/readyz` kontrolü yapar. Embedded worker açık/çalışır durumdaysa **görev işleme adımı atlanır**.
+- Actions yalnızca `/readyz` açıkça `worker.enabled=false` döndürürse yedek tüketici olarak en fazla bir görev işler. Readiness erişilemez veya belirsizse güvenlik için Actions görev işlemez.
+- Repository Actions Secrets, fallback modu kullanılacaksa gereklidir: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_DB_GATE_KEY` ve `GROQ_API_KEY` veya `GEMINI_API_KEY`.
+- Worker modunu değiştirmeden önce canlı `/readyz` ve Render ayarları kontrol edilmeli; iki consumer aynı anda çalıştırılmamalıdır.
 
 ## Ürün yayınlama ve teslimat
 
