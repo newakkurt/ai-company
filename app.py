@@ -248,6 +248,41 @@ def database_status() -> dict[str, Any]:
         }
 
 
+def _parse_activity_time(value: Any) -> datetime | None:
+    """Parse Supabase ISO timestamps and SQLite 'YYYY-MM-DD HH:MM:SS' (naive UTC) values."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def queue_activity(now: datetime | None = None) -> dict[str, Any]:
+    """Liveness evidence for the queue consumer: age of the newest task update.
+
+    Informational only (never changes `ready`); the scheduled readiness monitor
+    decides whether the age is too old. Exposes timestamps/ages, no task content.
+    """
+    now = now or datetime.now(timezone.utc)
+    try:
+        rows = store.list_tasks(limit=100)
+    except Exception as exc:  # noqa: BLE001 - diagnostics must not break /readyz
+        return {"last_task_activity_at": None, "age_minutes": None,
+                "error": type(exc).__name__}
+    times = [t for t in (_parse_activity_time(r.get("updated_at") or r.get("created_at"))
+                         for r in rows) if t]
+    if not times:
+        return {"last_task_activity_at": None, "age_minutes": None, "error": None}
+    latest = max(times)
+    return {
+        "last_task_activity_at": latest.isoformat(),
+        "age_minutes": max(0, int((now - latest).total_seconds() // 60)),
+        "error": None,
+    }
+
+
 @app.get("/healthz")
 def healthz():
     return {"ok": True, "service": "ai-company", "agents": len(load_agents())}
@@ -267,6 +302,7 @@ def readiness():
         "provider": provider,
         "database": database,
         "worker": worker,
+        "queue": queue_activity(),
         "services": services_status(),
         "commerce": commerce_status(),
         "mode": "analysis_only",

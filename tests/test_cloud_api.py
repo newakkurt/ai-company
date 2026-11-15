@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 import app
@@ -56,6 +57,47 @@ class CloudApiImportTests(unittest.TestCase):
         self.assertFalse(result["ready"])
 
 
+
+
+class QueueActivityTests(unittest.TestCase):
+    NOW = datetime(2026, 11, 15, 12, 0, tzinfo=timezone.utc)
+
+    def test_reports_age_of_newest_task_update_for_mixed_timestamp_formats(self):
+        rows = [
+            {"updated_at": "2026-11-15T10:00:00+00:00"},
+            {"updated_at": "2026-11-15 11:30:00"},  # SQLite naive UTC
+            {"updated_at": None, "created_at": "2026-11-14T00:00:00Z"},
+            {"updated_at": "garbage"},
+        ]
+        with patch.object(app.store, "list_tasks", return_value=rows):
+            result = app.queue_activity(self.NOW)
+        self.assertEqual(result["age_minutes"], 30)
+        self.assertIsNone(result["error"])
+
+    def test_empty_queue_has_no_age(self):
+        with patch.object(app.store, "list_tasks", return_value=[]):
+            result = app.queue_activity(self.NOW)
+        self.assertIsNone(result["age_minutes"])
+        self.assertIsNone(result["last_task_activity_at"])
+
+    def test_store_error_is_reported_by_type_only(self):
+        with patch.object(app.store, "list_tasks", side_effect=RuntimeError("token=abc")):
+            result = app.queue_activity(self.NOW)
+        self.assertEqual(result["error"], "RuntimeError")
+        self.assertNotIn("abc", repr(result))
+
+    def test_readiness_includes_queue_but_does_not_change_ready(self):
+        queue = {"last_task_activity_at": None, "age_minutes": 99999, "error": None}
+        with patch("app.database_status", return_value={
+            "backend": "supabase", "connected": True, "error": None
+        }), patch("app.provider_status", return_value={
+            "groq": True, "model": "m", "ready": True
+        }), patch("app.worker_status", return_value={
+            "enabled": False, "running": False, "mode": "disabled"
+        }), patch("app.queue_activity", return_value=queue):
+            result = app.readiness()
+        self.assertEqual(result["queue"], queue)
+        self.assertTrue(result["ready"])
 
 
 class CommerceStatusTests(unittest.TestCase):
