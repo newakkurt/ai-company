@@ -60,7 +60,12 @@
         "backup",
         "yedekleme",
         "recovery",
-        "resilience"
+        "resilience",
+        "konfigürasyon",
+        "konfigürasyonları",
+        "yedeklerini",
+        "yedeklerin",
+        "backup strategy"
       ],
       "capabilities": [
         "architecture_review",
@@ -120,7 +125,12 @@
         "device",
         "cihaz",
         "cihazlar",
-        "cihazları"
+        "cihazları",
+        "ağ",
+        "konfigürasyon",
+        "konfigürasyonları",
+        "yedeklerini",
+        "yedeklerin"
       ],
       "capabilities": [
         "network_analysis",
@@ -292,7 +302,11 @@
         "audit",
         "denetim",
         "kontrol",
-        "check"
+        "check",
+        "denetle",
+        "kontroller",
+        "incele",
+        "inceleme"
       ],
       "capabilities": [
         "test_plan",
