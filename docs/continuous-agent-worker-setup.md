@@ -45,7 +45,7 @@ Do not copy secret values into GitHub, source code, or chat. The embedded worker
 
 - Live health endpoint: `https://ai-company-ferd.onrender.com/readyz`
 - GitHub scheduled health monitor: `.github/workflows/health-monitor.yml` (every five minutes)
-- GitHub Actions queue-worker backup: `.github/workflows/agent-worker.yml` (every five minutes; processes one task per run when repository secrets are configured)
+- GitHub Actions queue-worker fallback: `.github/workflows/agent-worker.yml` (every five minutes; it processes one task only when `/readyz` explicitly reports `worker.enabled=false`; if Render is active or readiness is unavailable, Actions fails closed and does not consume the queue)
 - Worker log prefix: `agent_worker:`
 - Queue status: Supabase `tasks.status`
 - Per-agent checkpoint: Supabase `assignments.status` and `agent_outputs`
@@ -73,3 +73,19 @@ The second command is the long-running queue consumer intended for a dedicated B
 python -m unittest tests.test_continuous_worker -v
 python -m unittest discover -s tests -v
 ```
+
+
+## Single-consumer protection
+
+Render's embedded worker is the primary queue consumer. The GitHub Actions
+worker is a fallback, not a parallel second consumer. Before claiming a task,
+Actions runs `python -m scripts.worker_mode_guard` against `/readyz`:
+
+- If the embedded worker is enabled or running, Actions skips queue processing.
+- Actions may process one task only when readiness explicitly reports
+  `worker.enabled=false`.
+- If readiness is unavailable, malformed, or ambiguous, Actions fails closed.
+  Restore the Render service or deliberately disable its embedded worker before
+  using the Actions fallback.
+
+This avoids two independent pollers competing for the same Supabase queue.
