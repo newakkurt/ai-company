@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 from urllib.parse import urlencode
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 MAX_LEN = 3800  # Telegram hard limit is 4096 characters.
@@ -49,6 +50,14 @@ def notify_owner(text: str, sender=None, reply_markup: dict | None = None) -> bo
         if reply_markup:
             return bool((sender or _post)(token, chat_id, text[:MAX_LEN], reply_markup))
         return bool((sender or _post)(token, chat_id, text[:MAX_LEN]))
+    except HTTPError as exc:
+        try:
+            payload = json.loads(exc.read().decode("utf-8", errors="replace"))
+            description = str(payload.get("description") or "Telegram API request failed")[:240]
+        except Exception:
+            description = "Telegram API request failed"
+        print(f"notifier: send failed; http_status={exc.code}; description={description}", flush=True)
+        return False
     except Exception as exc:  # noqa: BLE001 - never leak URL/token via exception text
         print(f"notifier: send failed; error_type={type(exc).__name__}", flush=True)
         return False
