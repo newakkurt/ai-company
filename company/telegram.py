@@ -252,7 +252,20 @@ class TelegramIntake:
             if not argument.strip():
                 self.send_message(chat_id, "Kullanım: /task Yapılmasını istediğin işi yaz")
                 return True
-            task = self.store.create_task(argument.strip())
+            update_id = update.get("update_id")
+            stable_task_id = (
+                f"telegram-update-{update_id}" if type(update_id) is int else None
+            )
+            existing = self.store.get_task(stable_task_id) if stable_task_id else None
+            if existing:
+                self.send_message(
+                    chat_id,
+                    "Bu Telegram güncellemesi daha önce işlendi.\n"
+                    f"Görev: {existing['task_id']}\n"
+                    f"Durum: {existing.get('status', 'unknown')}",
+                )
+                return True
+            task = self.store.create_task(argument.strip(), task_id=stable_task_id)
             self.send_message(chat_id, f"Görev kaydedildi: {task['task_id']}\nDurum: planned (dry_run)\nHerhangi bir işlem çalıştırılmadı.")
             return True
         self.send_message(chat_id, "Komut anlaşılmadı. Yardım için /help yaz.")
