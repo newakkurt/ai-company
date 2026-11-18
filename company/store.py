@@ -194,6 +194,32 @@ class SupabaseTaskStore:
             })
         return bool(changed)
 
+    def owner_enable_analysis_task(self, task_id: str, actor: str = "owner") -> bool:
+        """Owner-initiated opt-in of one untouched, approval-gated dry-run task.
+
+        Explicit human action only (the dashboard "Analizi başlat" button). Never used by the
+        scheduler or the worker, and it cannot enable a task that already ran, failed or was retried.
+        """
+        history = self._request("events", params={
+            "select": "event_id", "task_id": f"eq.{task_id}",
+            "event_type": "in.(agent_task_claimed,agent_task_failed,agent_task_retried,agent_task_dead_lettered)",
+            "limit": "1",
+        })
+        outputs = self._request("agent_outputs", params={
+            "select": "output_id", "task_id": f"eq.{task_id}", "limit": "1",
+        })
+        if history or outputs:
+            return False
+        changed = self._request("tasks", "PATCH", {
+            "task_id": f"eq.{task_id}", "status": "eq.planned",
+            "execution_mode": "eq.dry_run", "approval_required": "eq.true",
+        }, {"approval_required": False, "updated_at": utc_now()}, "return=representation")
+        if changed:
+            self._event(task_id, "owner_analysis_enabled", actor, {
+                "policy": "owner_click_dry_run_only", "external_actions": False,
+            })
+        return bool(changed)
+
     def get_payment_event(self, event_id: str):
         rows = self._request("payment_events", params={
             "select": "event_id,event_type,subscription_id,processed,received_at",
@@ -1086,6 +1112,34 @@ class TaskStore:
                 self._event(db, task_id, "scheduled_analysis_enabled", "scheduler", {
                     "policy": "fixed_playbook_dry_run_only",
                     "external_actions": False,
+                })
+        return bool(changed.rowcount)
+
+    def owner_enable_analysis_task(self, task_id: str, actor: str = "owner") -> bool:
+        """Owner-initiated opt-in of one untouched, approval-gated dry-run task."""
+        now = utc_now()
+        with self._connect() as db:
+            history = db.execute(
+                """SELECT 1 FROM events WHERE task_id=?
+                   AND event_type IN ('agent_task_claimed','agent_task_failed',
+                                      'agent_task_retried','agent_task_dead_lettered')
+                   LIMIT 1""",
+                (task_id,),
+            ).fetchone()
+            outputs = db.execute(
+                "SELECT 1 FROM agent_outputs WHERE task_id=? LIMIT 1", (task_id,),
+            ).fetchone()
+            if history or outputs:
+                return False
+            changed = db.execute(
+                """UPDATE tasks SET approval_required=0, updated_at=?
+                   WHERE task_id=? AND status='planned'
+                   AND execution_mode='dry_run' AND approval_required=1""",
+                (now, task_id),
+            )
+            if changed.rowcount:
+                self._event(db, task_id, "owner_analysis_enabled", actor, {
+                    "policy": "owner_click_dry_run_only", "external_actions": False,
                 })
         return bool(changed.rowcount)
 
