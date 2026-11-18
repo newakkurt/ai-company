@@ -195,9 +195,11 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(self.store.claim_next_task(), task_id)
         self.store.fail_task(task_id, "GeminiAPIError", "Gemini API returned HTTP 429 RESOURCE_EXHAUSTED")
         with self.store._connect() as db:
+            # The store compares against the real clock, so age relative to real time
+            # (a fixed 2026-11-16 timestamp silently turns into >24h old).
             db.execute(
                 "UPDATE tasks SET updated_at=? WHERE task_id=?",
-                ((now - timedelta(hours=1)).isoformat(), task_id),
+                ((datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(), task_id),
             )
         with patch.dict(os.environ, {"GROQ_API_KEY": ""}):
             scheduler.seed_due_tasks(self.store, now=now + timedelta(hours=1))
