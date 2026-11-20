@@ -608,6 +608,7 @@ class SupabaseTaskStore:
         }
         self._request("product_releases", "POST", {"on_conflict": "product_id"}, item,
                      "resolution=merge-duplicates,return=minimal")
+        self.ensure_product_inventory(release)
         return self.get_product_release(item["product_id"])
 
     def get_product_release(self, product_id: str):
