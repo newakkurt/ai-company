@@ -20,7 +20,7 @@ class HumanReviewStateIntegrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             store = TaskStore(root / "tasks.sqlite3")
-            task = store.create_task("Push config to production switch after maintenance.")
+            task = store.create_task("Push config to production switch after maintenance.", approval_required=False)
             store.assign_agents(task["task_id"], ["chief_of_staff"])
             with patch.dict(os.environ, {
                 "AI_COMPANY_REVIEW_DB": str(root / "review.sqlite3"),

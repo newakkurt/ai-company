@@ -65,6 +65,16 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+class _ClosingConnection(sqlite3.Connection):
+    """`with conn:` commits/rolls back AND closes (plain sqlite3 leaks the handle)."""
+
+    def __exit__(self, exc_type, exc, tb):
+        try:
+            return super().__exit__(exc_type, exc, tb)
+        finally:
+            self.close()
+
+
 class SupabaseTaskStore:
     """Server-side PostgREST client protected by a private pre-request API-key gate."""
 
@@ -714,7 +724,9 @@ class TaskStore:
         self._init_db()
 
     def _connect(self):
-        conn = sqlite3.connect(self.db_path)
+        # factory closes the connection when the `with` block exits (sqlite3 only commits),
+        # timeout waits for a competing writer instead of failing with "database is locked".
+        conn = sqlite3.connect(self.db_path, timeout=15, factory=_ClosingConnection)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
         return conn
@@ -819,9 +831,13 @@ class TaskStore:
                 CREATE INDEX IF NOT EXISTS idx_agent_outputs_task ON agent_outputs(task_id);
                 CREATE INDEX IF NOT EXISTS idx_knowledge_created ON knowledge_notes(created_at);
             """)
-        columns = {row[1] for row in db.execute("PRAGMA table_info(memberships)").fetchall()}
-        if "current_period_start" not in columns:
-            db.execute("ALTER TABLE memberships ADD COLUMN current_period_start TEXT")
+            columns = {row[1] for row in db.execute("PRAGMA table_info(memberships)").fetchall()}
+            if "current_period_start" not in columns:
+                db.execute("ALTER TABLE memberships ADD COLUMN current_period_start TEXT")
+            try:  # readers no longer block the single writer (worker + web in one process)
+                db.execute("PRAGMA journal_mode=WAL")
+            except sqlite3.DatabaseError:
+                pass  # e.g. filesystems without shared-memory support: keep the default journal
 
     def create_task(self, description: str, task_id: str | None = None,
                     approval_required: bool = True) -> dict:
@@ -955,7 +971,7 @@ class TaskStore:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
                 """SELECT task_id FROM tasks
-                   WHERE status='planned' AND execution_mode='dry_run'
+                   WHERE status='planned' AND execution_mode='dry_run' AND approval_required=0
                    ORDER BY created_at ASC LIMIT 1"""
             ).fetchone()
             if row is None:
@@ -964,7 +980,8 @@ class TaskStore:
             now = utc_now()
             changed = db.execute(
                 """UPDATE tasks SET status='running', updated_at=?
-                   WHERE task_id=? AND status='planned' AND execution_mode='dry_run'""",
+                   WHERE task_id=? AND status='planned' AND execution_mode='dry_run'
+                   AND approval_required=0""",
                 (now, task_id)
             ).rowcount
             if not changed:
@@ -1151,9 +1168,12 @@ class TaskStore:
     def list_tasks(self, limit: int = 20):
         with self._connect() as db:
             rows = db.execute(
-                "SELECT * FROM tasks ORDER BY created_at DESC LIMIT ?", (limit,)
+                "SELECT * FROM tasks ORDER BY created_at DESC LIMIT ?", (max(1, min(limit, 100)),)
             ).fetchall()
-            return [dict(row) for row in rows]
+            items = [dict(row) for row in rows]
+        for item in items:
+            item["approval_required"] = bool(item["approval_required"])
+        return items
 
 
 

@@ -38,14 +38,14 @@ class StoreLeaseTests(unittest.TestCase):
             self.assertEqual(default, STALE_LEASE_MINUTES, cls.__name__)
 
     def test_running_task_inside_lease_is_not_reclaimed(self):
-        task = self.store.create_task("lease test")
+        task = self.store.create_task("lease test", approval_required=False)
         self.assertEqual(self.store.claim_next_task(), task["task_id"])
         self._age_task(task["task_id"], STALE_LEASE_MINUTES - 5)
         self.assertIsNone(self.store.claim_next_task())
         self.assertEqual(self.store.get_task(task["task_id"])["status"], "running")
 
     def test_running_task_past_lease_is_requeued_and_claimable(self):
-        task = self.store.create_task("lease test")
+        task = self.store.create_task("lease test", approval_required=False)
         self.store.claim_next_task()
         self._age_task(task["task_id"], STALE_LEASE_MINUTES + 5)
         self.assertEqual(self.store.claim_next_task(), task["task_id"])
@@ -55,7 +55,7 @@ class IdempotentOutputTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.store = TaskStore(Path(self.tmp.name) / "outputs.db")
-        self.task = self.store.create_task("Review the network security architecture")
+        self.task = self.store.create_task("Review the network security architecture", approval_required=False)
         self.task_id = self.task["task_id"]
 
     def tearDown(self):

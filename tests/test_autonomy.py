@@ -315,7 +315,7 @@ class WorkerNotificationTests(unittest.TestCase):
     def test_autonomous_task_result_is_sent_to_owner(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = TaskStore(Path(tmp) / "w.db")
-            store.create_task("Daily scan", task_id="auto-x-20261112")
+            store.create_task("Daily scan", task_id="auto-x-20261112", approval_required=False)
             store.assign_agents("auto-x-20261112", ["ceo"])
             with patch("company.worker.notify_task_result") as notify:
                 result = process_one_task(store=store, provider=FakeProvider())
@@ -325,7 +325,7 @@ class WorkerNotificationTests(unittest.TestCase):
     def test_manual_task_does_not_spam_owner(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = TaskStore(Path(tmp) / "w.db")
-            store.create_task("Manual task", task_id="task-1")
+            store.create_task("Manual task", task_id="task-1", approval_required=False)
             store.assign_agents("task-1", ["ceo"])
             with patch("company.worker.notify_task_result") as notify:
                 process_one_task(store=store, provider=FakeProvider())
