@@ -10,7 +10,7 @@ class TaskLeaseHeartbeatTests(unittest.TestCase):
     def test_heartbeat_prevents_stale_requeue_and_completed_task_is_not_extended(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = TaskStore(Path(tmp) / "leases.db")
-            task = store.create_task("Run a long research task", task_id="task-heartbeat-1")
+            task = store.create_task("Run a long research task", task_id="task-heartbeat-1", approval_required=False)
             task_id = task["task_id"] if isinstance(task, dict) else "task-heartbeat-1"
             self.assertEqual(store.claim_next_task(), task_id)
             with store._connect() as db:

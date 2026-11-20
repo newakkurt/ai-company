@@ -84,7 +84,7 @@ class EscalationTests(unittest.TestCase):
                 patch.dict(os.environ, {"AI_COMPANY_REVIEW_DB": str(Path(tmp) / "r.db"),
                                         "AI_COMPANY_TRACE_DIR": str(Path(tmp) / "tr")}):
             store = TaskStore(Path(tmp) / "c.db")
-            task_id = store.create_task("Exercise escalation")["task_id"]
+            task_id = store.create_task("Exercise escalation", approval_required=False)["task_id"]
             store.assign_agents(task_id, ["ceo"])
             store.claim_next_task()
             store.fail_task(task_id, "SyntheticError")
@@ -203,7 +203,7 @@ class RunnerIntegrationTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_runner_redacts_leaked_secret_before_persisting(self):
-        task = self.store.create_task("Review network security architecture")
+        task = self.store.create_task("Review network security architecture", approval_required=False)
         provider = Mock(spec=["generate"])
         provider.generate.return_value = "Use key gsk_abcdefghijklmnopqrstuvwx for the demo"
         run_task(task["task_id"], store=self.store, provider=provider)
@@ -218,7 +218,7 @@ class RunnerIntegrationTests(unittest.TestCase):
         cloud.supports_search = True
         cloud.configured = True
         router = TieredProvider(None, None, cloud)
-        task = self.store.create_task("Sipariş sahibi TC 10000000146 için güvenlik incelemesi")
+        task = self.store.create_task("Sipariş sahibi TC 10000000146 için güvenlik incelemesi", approval_required=False)
         with self.assertRaises(PrivacyRoutingError):
             run_task(task["task_id"], store=self.store, provider=router)
         cloud.generate.assert_not_called()
@@ -241,7 +241,7 @@ class WorkerHarnessIntegrationTests(unittest.TestCase):
                 "AI_COMPANY_REVIEW_DB": str(Path(tmp) / "r.db"),
                 "AI_COMPANY_TRACE_DIR": str(Path(tmp) / "tr")}):
             store = TaskStore(Path(tmp) / "w.db")
-            task = store.create_task("Müşteri TC 10000000146 için güvenlik incelemesi yap")
+            task = store.create_task("Müşteri TC 10000000146 için güvenlik incelemesi yap", approval_required=False)
             store.assign_agents(task["task_id"], ["ceo"])
             result = process_one_task(store=store, provider=TieredProvider(None, None, cloud))
             self.assertEqual(result["status"], "failed")
@@ -261,7 +261,7 @@ class WorkerHarnessIntegrationTests(unittest.TestCase):
                 "AI_COMPANY_REVIEW_DB": str(Path(tmp) / "r.db"),
                 "AI_COMPANY_TRACE_DIR": str(Path(tmp) / "tr")}):
             store = TaskStore(Path(tmp) / "w.db")
-            task = store.create_task("Ağ güvenliği mimari incelemesi")
+            task = store.create_task("Ağ güvenliği mimari incelemesi", approval_required=False)
             store.assign_agents(task["task_id"], ["ceo"])
             self.assertEqual(process_one_task(store=store, provider=provider)["status"], "completed")
             self.assertEqual([r["to"] for r in read_trace(task["task_id"])], ["running", "completed"])

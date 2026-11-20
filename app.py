@@ -997,7 +997,13 @@ def payments_status():
     }
 
 
-@app.get("/api/payments/summary", dependencies=[Depends(require_api_key)])
+def require_supabase_backend() -> None:
+    """Ledger, payout and CRM-offer/follow-up/mail endpoints read hosted Supabase tables only."""
+    if not hasattr(store, "_request"):
+        raise HTTPException(status_code=503, detail="This endpoint requires the Supabase backend.")
+
+
+@app.get("/api/payments/summary", dependencies=[Depends(require_api_key), Depends(require_supabase_backend)])
 def payments_summary(months: int = 12):
     months = max(1, min(months, 24))
     try:
@@ -1060,7 +1066,7 @@ def payments_summary(months: int = 12):
     }
 
 
-@app.post("/api/payments/payouts", dependencies=[Depends(require_api_key)])
+@app.post("/api/payments/payouts", dependencies=[Depends(require_api_key), Depends(require_supabase_backend)])
 def record_provider_payout(payload: ProviderPayoutInput):
     try:
         rows=store._request("provider_payouts","POST",{"on_conflict":"provider_payout_id"},{
@@ -1074,7 +1080,7 @@ def record_provider_payout(payload: ProviderPayoutInput):
         raise HTTPException(status_code=503,detail=f"Payout record failed: {type(exc).__name__}")
 
 
-@app.post("/api/payments/bank-settlements", dependencies=[Depends(require_api_key)])
+@app.post("/api/payments/bank-settlements", dependencies=[Depends(require_api_key), Depends(require_supabase_backend)])
 def record_bank_settlement(payload: BankSettlementInput):
     try:
         rows=store._request("bank_settlements","POST",
@@ -1405,7 +1411,7 @@ def crm_offer(company_id: str, product_name: str = "NetCmd PRO"):
     except PermissionError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
 
-@app.get("/api/crm/offers", dependencies=[Depends(require_api_key)])
+@app.get("/api/crm/offers", dependencies=[Depends(require_api_key), Depends(require_supabase_backend)])
 def crm_offers(limit: int = 100):
     return {"offers": store._request("crm_offers", params={
         "select":"*", "order":"created_at.desc", "limit":str(max(1,min(limit,250)))
@@ -1418,11 +1424,11 @@ def crm_suppress(payload: CRMSuppressInput):
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 
-@app.get("/api/crm/followups", dependencies=[Depends(require_api_key)])
+@app.get("/api/crm/followups", dependencies=[Depends(require_api_key), Depends(require_supabase_backend)])
 def crm_followups():
     return {"followups": crm_list_followups(store)}
 
-@app.post("/api/crm/followups", dependencies=[Depends(require_api_key)])
+@app.post("/api/crm/followups", dependencies=[Depends(require_api_key), Depends(require_supabase_backend)])
 def crm_add_followup(payload: CRMFollowupInput):
     row = {"followup_id":"fu-"+uuid.uuid4().hex[:12], **payload.model_dump(),
            "due_at":payload.due_at.astimezone(timezone.utc).isoformat(),
@@ -1430,7 +1436,7 @@ def crm_add_followup(payload: CRMFollowupInput):
     store._request("crm_followups","POST",body=row,prefer="return=minimal")
     return row
 
-@app.get("/api/crm/mail", dependencies=[Depends(require_api_key)])
+@app.get("/api/crm/mail", dependencies=[Depends(require_api_key), Depends(require_supabase_backend)])
 def crm_mail(limit: int = 100):
     return {"messages":store._request("crm_mail_log",params={
         "select":"*", "order":"created_at.desc", "limit":str(max(1,min(limit,250)))

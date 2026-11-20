@@ -36,7 +36,7 @@ class ContinuousWorkerTests(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def make_task(self):
-        task = self.store.create_task("Test continuous analysis worker in dry-run mode")
+        task = self.store.create_task("Test continuous analysis worker in dry-run mode", approval_required=False)
         self.store.assign_agents(task["task_id"], [agent.id for agent in load_agents()])
         return task["task_id"]
 

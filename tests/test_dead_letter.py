@@ -11,7 +11,7 @@ class DeadLetterTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.store = TaskStore(Path(self.temp.name) / "company.sqlite3")
-        task = self.store.create_task("Exercise bounded dead-letter archival")
+        task = self.store.create_task("Exercise bounded dead-letter archival", approval_required=False)
         self.task_id = task["task_id"]
         self.store.assign_agents(self.task_id, ["ceo"])
         self.store.claim_next_task()
