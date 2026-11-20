@@ -1206,6 +1206,42 @@ def product_factory_list():
     return {"products": store.list_product_releases(limit=50)}
 
 
+class ProductInventoryUpdate(BaseModel):
+    category: str | None = Field(default=None, min_length=2, max_length=40)
+    catalog_status: Literal["draft", "review", "ready", "listed", "archived"] | None = None
+    price_minor: int | None = Field(default=None, ge=0, le=100000000)
+    currency: str | None = Field(default=None, pattern="^[A-Z]{3}$")
+    stock_policy: Literal["unlimited_digital", "limited"] | None = None
+    quantity: int | None = Field(default=None, ge=0, le=1000000)
+    internal_notes: str | None = Field(default=None, max_length=2000)
+
+
+@app.get("/api/inventory", dependencies=[Depends(require_api_key)])
+def product_inventory_list():
+    try:
+        return {"products": store.list_product_inventory(limit=200)}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Inventory unavailable: {type(exc).__name__}") from exc
+
+
+@app.patch("/api/inventory/{product_id}", dependencies=[Depends(require_api_key)])
+def product_inventory_update(product_id: str, payload: ProductInventoryUpdate):
+    changes = payload.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(status_code=400, detail="No inventory fields supplied.")
+    try:
+        updated = store.update_product_inventory(product_id, changes)
+        if not updated:
+            raise HTTPException(status_code=404, detail="Inventory product not found.")
+        return {"ok": True, "product": updated}
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Inventory update failed: {type(exc).__name__}") from exc
+
+
 @app.get("/api/factory/products/{product_id}", dependencies=[Depends(require_api_key)])
 def product_factory_detail(product_id: str):
     item = store.get_product_release(product_id)
