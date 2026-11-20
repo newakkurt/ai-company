@@ -34,6 +34,7 @@ from company.notifier import (
     notify_unexpected_payment,
     notify_owner,
 )
+from company.ratelimit import SlidingWindowLimiter
 from company.scheduler import auto_tasks_enabled
 from company.store import TaskStore
 from company.llm import GeminiProvider, GroqProvider
@@ -678,7 +679,7 @@ async def _deliver_product_entitlement(entitlement: dict, release: dict) -> str:
         await asyncio.to_thread(
             notify_owner,
             f"💳 Ürün satışı alındı; e-posta gönderilemedi.\n"
-            f"Alıcı: {recipient}\nÜrün: {release['name']}\n"
+            f"Alıcı: {_mask_email(recipient)} (tam adres abonelik kaydında)\nÜrün: {release['name']}\n"
             f"Teslimat bağlantısı (7 gün / 5 indirme):\n{download_url}"
         )
     return status
@@ -1174,19 +1175,68 @@ def product_factory_publish(product_id: str, payload: ProductPublishInput):
     return {"ok": True, "product_id": product_id, "release_status": "approved_for_sale"}
 
 
+def _release_download(token_hash: str) -> None:
+    try:
+        store.release_product_download(token_hash)
+    except Exception as exc:  # noqa: BLE001 - never mask the original 503 with a refund failure
+        print(f"download: release failed; error_type={type(exc).__name__}", flush=True)
+
+
+def _env_int(name: str, default: int, minimum: int = 1) -> int:
+    try:
+        return max(minimum, int(os.getenv(name, default)))
+    except (TypeError, ValueError):
+        return default
+
+
+# Brake against token guessing / hammering: per client IP, per process.
+_download_limiter = SlidingWindowLimiter(
+    limit=_env_int("AI_COMPANY_DOWNLOAD_RATE_LIMIT", 20),
+    window_seconds=_env_int("AI_COMPANY_DOWNLOAD_RATE_WINDOW_SECONDS", 600, minimum=10),
+)
+
+
+def _client_ip(request: Request | None) -> str:
+    """Rightmost X-Forwarded-For entry is the one appended by Render's proxy (not client-forgeable)."""
+    if request is None:
+        return "unknown"
+    forwarded = request.headers.get("x-forwarded-for", "")
+    parts = [p.strip() for p in forwarded.split(",") if p.strip()]
+    if parts:
+        return parts[-1][:64]
+    return (request.client.host if request.client else "unknown")[:64]
+
+
+def _mask_email(value: str) -> str:
+    """j***@e***.com style masking so notifications never carry the full buyer address."""
+    local, _, domain = str(value or "").partition("@")
+    if not local or not domain:
+        return "***"
+    host, _, tld = domain.rpartition(".")
+    return f"{local[:1]}***@{host[:1] + '***' if host else '***'}{('.' + tld) if tld else ''}"
+
+
 @app.get("/download/{token}")
-def download_product(token: str):
+def download_product(token: str, request: Request = None):
+    allowed, retry_after = _download_limiter.check(_client_ip(request))
+    if not allowed:
+        raise HTTPException(status_code=429, detail="Too many download attempts; try again later.",
+                            headers={"Retry-After": str(retry_after)})
     if not token or len(token) > 160:
         raise HTTPException(status_code=404, detail="Download not found or expired.")
     token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
     item = store.consume_product_download(token_hash)
     if not item:
         raise HTTPException(status_code=404, detail="Download not found, expired, or exhausted.")
+    # The store consumed one download atomically. If the stored artifact cannot be served,
+    # give that download back: the buyer must not lose a download to our own corrupt data.
     try:
         artifact = base64.b64decode(item["artifact_base64"], validate=True)
     except (ValueError, TypeError) as exc:
+        _release_download(token_hash)
         raise HTTPException(status_code=503, detail="Stored product artifact is corrupt.") from exc
     if hashlib.sha256(artifact).hexdigest() != item["sha256"] or len(artifact) != item["artifact_bytes"]:
+        _release_download(token_hash)
         raise HTTPException(status_code=503, detail="Stored product artifact failed integrity verification.")
     safe_name = re.sub(r"[^A-Za-z0-9_.-]", "-", str(item["name"]))[:60] or "product"
     filename = f"{safe_name}-v{item['version']}.zip"

@@ -554,6 +554,19 @@ class SupabaseTaskStore:
             return result[0] if result else None
         return result if isinstance(result, dict) and result else None
 
+    def release_product_download(self, token_hash: str) -> bool:
+        """Give back one download that was consumed but could not be served (corrupt artifact)."""
+        rows = self._request("product_download_tokens", params={
+            "select": "download_count", "token_hash": f"eq.{token_hash}", "limit": "1",
+        })
+        count = int(rows[0].get("download_count") or 0) if rows else 0
+        if count <= 0:
+            return False
+        changed = self._request("product_download_tokens", "PATCH", {
+            "token_hash": f"eq.{token_hash}", "download_count": f"eq.{count}",
+        }, {"download_count": count - 1}, "return=representation")
+        return bool(changed)
+
     def save_product_release(self, release: dict, artifact: bytes):
         if not isinstance(artifact, bytes) or not artifact or len(artifact) > MAX_PRODUCT_ARTIFACT_BYTES:
             raise ValueError("Product artifact is empty or exceeds the 1.5 MB storage limit")
@@ -1256,6 +1269,14 @@ class TaskStore:
             item = dict(product)
             item["manifest_json"] = json.loads(item["manifest_json"])
             return item
+
+    def release_product_download(self, token_hash: str) -> bool:
+        """Give back one download that was consumed but could not be served (corrupt artifact)."""
+        with self._connect() as db:
+            changed = db.execute(
+                "UPDATE product_download_tokens SET download_count=download_count-1 "
+                "WHERE token_hash=? AND download_count>0", (token_hash,))
+        return bool(changed.rowcount)
 
     def save_product_release(self, release: dict, artifact: bytes):
         if not isinstance(artifact, bytes) or not artifact or len(artifact) > MAX_PRODUCT_ARTIFACT_BYTES:
