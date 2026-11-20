@@ -19,7 +19,11 @@
     .task{border-top:1px solid var(--line);padding:14px 0}.status{font-size:12px;color:var(--ok);font-weight:700}
     pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#081321;padding:12px;border-radius:9px;color:#d5e5f9}
     .notice{padding:10px 12px;border:1px solid #6b5429;background:#2b2415;color:#f4dca9;border-radius:9px;margin:12px 0}
-    .hidden{display:none}@media(max-width:600px){main{padding:20px 13px}.panel{padding:14px}}
+    .inventory-card{border-top:1px solid var(--line);padding:14px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center}
+    .inventory-meta{color:var(--muted);font-size:13px}.inventory-controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    .inventory-controls input,.inventory-controls select{width:auto;min-width:100px;max-width:145px}
+    .pill{display:inline-block;border:1px solid #36516f;border-radius:20px;padding:2px 9px;font-size:12px;color:#bcd8f4}
+    @media(max-width:600px){.inventory-card{grid-template-columns:1fr}.inventory-controls input,.inventory-controls select{flex:1;min-width:90px}}    .hidden{display:none}@media(max-width:600px){main{padding:20px 13px}.panel{padding:14px}}
   </style>
 </head>
 <body>
@@ -46,6 +50,15 @@
     <div class="top"><h2>Görevler</h2><span class="muted">Son 50 görev</span></div>
     <div id="tasks" class="muted">Görevler yükleniyor…</div>
   </section>
+  <section class="panel" style="margin-top:14px">
+    <div class="top"><div><h2>Dijital ürün deposu</h2><div class="muted">Ürün sürümleri, fiyat ve satışa hazırlık durumu</div></div><button class="secondary" id="refreshInventory">Stoğu yenile</button></div>
+    <div class="grid" style="margin-top:12px">
+      <div><div class="metric" id="inventoryTotal">—</div><div class="muted">Toplam ürün</div></div>
+      <div><div class="metric" id="inventoryReady">—</div><div class="muted">Satışa hazır katalog</div></div>
+      <div><div class="metric" id="inventoryReview">—</div><div class="muted">İnceleme bekleyen</div></div>
+    </div>
+    <div id="inventoryList" class="muted">Ürün deposu yükleniyor…</div>
+  </section>
   <p class="muted" style="margin-top:18px">Güvenlik: ajanlar analiz ve öneri üretir. Komut çalıştırma, Git yazma, deploy, yayın, ödeme, veri silme ve ağ cihazı değişikliği bu sürümde kapalıdır.</p>
 </main>
 <script>
@@ -54,7 +67,32 @@ $("#key").value=apiKey;
 function headers(){return {"Authorization":"Bearer "+apiKey,"Content-Type":"application/json"}}
 async function api(path,options={}){const r=await fetch(path,{...options,headers:{...headers(),...(options.headers||{})}});let data={};try{data=await r.json()}catch{}if(!r.ok)throw new Error(data.detail||("HTTP "+r.status));return data}
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
-async function refresh(){try{const h=await fetch("/readyz").then(r=>r.json());$("#health").textContent=h.ready?"Sistem hazır":"API çevrimiçi · Kurulum bekliyor";$("#provider").textContent=h.provider.gemini?"Gemini":h.provider.ollama?"Ollama":"Model anahtarı yok";$("#database").textContent=h.database.connected?(h.database.backend==="supabase"?"Supabase ✓":"SQLite ✓"):"Bağlantı yok";if(apiKey){await loadTasks()}else{$("#tasks").textContent="Görevleri görmek için API anahtarını gir."}}catch(e){$("#health").textContent="Bağlantı hatası";$("#message").textContent=e.message}}
+async function refresh(){try{const h=await fetch("/readyz").then(r=>r.json());$("#health").textContent=h.ready?"Sistem hazır":"API çevrimiçi · Kurulum bekliyor";$("#provider").textContent=h.provider.gemini?"Gemini":h.provider.ollama?"Ollama":"Model anahtarı yok";$("#database").textContent=h.database.connected?(h.database.backend==="supabase"?"Supabase ✓":"SQLite ✓"):"Bağlantı yok";if(apiKey){await Promise.all([loadTasks(),loadInventory()])}else{$("#tasks").textContent="Görevleri görmek için API anahtarını gir.";$ ("#inventoryList").textContent="Ürün deposu için API anahtarını gir."}}catch(e){$("#health").textContent="Bağlantı hatası";$("#message").textContent=e.message}}
+async function loadInventory(){
+ const d=await api("/api/inventory");const items=d.products||[];
+ $("#inventoryTotal").textContent=items.length;
+ $("#inventoryReady").textContent=items.filter(p=>p.catalog_status==="ready"||p.catalog_status==="listed").length;
+ $("#inventoryReview").textContent=items.filter(p=>p.catalog_status==="review").length;
+ $("#inventoryList").innerHTML=items.length?items.map(p=>{
+   const release=p.product_releases||p;const name=release.name||p.name||p.product_id;
+   const version=release.version||p.version||"—";const releaseStatus=release.release_status||p.release_status||"—";
+   const price=p.price_minor==null?"":(p.price_minor/100).toFixed(2);
+   return '<div class="inventory-card"><div><strong>'+esc(name)+'</strong> <span class="pill">'+esc(version)+'</span><div class="inventory-meta">'+esc(p.sku)+' · '+esc(p.category)+' · Sürüm: '+esc(releaseStatus)+'</div><div class="inventory-meta">Stok tipi: '+(p.stock_policy==="unlimited_digital"?"Sınırsız dijital":"Sınırlı")+'</div></div><div class="inventory-controls"><label style="margin:0">USD <input type="number" min="0" step="0.01" data-price="'+esc(p.product_id)+'" value="'+price+'" placeholder="Fiyat"></label><select data-status="'+esc(p.product_id)+'"><option value="draft" '+(p.catalog_status==="draft"?"selected":"")+'>Taslak</option><option value="review" '+(p.catalog_status==="review"?"selected":"")+'>İncelemede</option><option value="ready" '+(p.catalog_status==="ready"?"selected":"")+'>Hazır</option><option value="listed" '+(p.catalog_status==="listed"?"selected":"")+'>Listelendi</option><option value="archived" '+(p.catalog_status==="archived"?"selected":"")+'>Arşiv</option></select><button data-inventory-save="'+esc(p.product_id)+'">Kaydet</button></div></div>';
+ }).join(""):"Henüz dijital ürün bulunamadı.";
+}
+$("#inventoryList").addEventListener("click",async e=>{
+ const id=e.target.dataset.inventorySave;if(!id)return;
+ const priceInput=document.querySelector('[data-price="'+CSS.escape(id)+'"]');
+ const statusInput=document.querySelector('[data-status="'+CSS.escape(id)+'"]');
+ try{
+   const price=priceInput.value.trim();
+   if(price!==""&&(!Number.isFinite(Number(price))||Number(price)<0))throw new Error("Geçerli bir fiyat gir.");
+   const payload={catalog_status:statusInput.value,currency:"USD",price_minor:price===""?null:Math.round(Number(price)*100)};
+   await api("/api/inventory/"+encodeURIComponent(id),{method:"PATCH",body:JSON.stringify(payload)});
+   $("#message").textContent="Ürün stoğu güncellendi.";await loadInventory();
+ }catch(err){$("#message").textContent=err.message}
+});
+$("#refreshInventory").onclick=()=>loadInventory().catch(e=>$("#message").textContent=e.message);
 async function loadTasks(){const d=await api("/api/tasks");$("#tasks").innerHTML=d.tasks.length?d.tasks.map(t=>'<div class="task"><div class="top"><strong>'+esc(t.description)+'</strong><span class="status">'+esc(t.status)+'</span></div><div class="muted">'+esc(t.task_id)+' · '+esc(t.created_at)+' · '+(t.approval_required?"İnsan onayı gerekli":"Onay gerekmiyor")+'</div><div class="row" style="margin-top:8px"><button class="secondary" data-run="'+esc(t.task_id)+'">Analizi başlat</button><button class="secondary" data-detail="'+esc(t.task_id)+'">Detay</button></div><div id="detail-'+esc(t.task_id)+'"></div></div>').join(""):"Henüz görev yok."}
 $("#tasks").addEventListener("click",async e=>{const id=e.target.dataset.run||e.target.dataset.detail;if(!id)return;try{if(e.target.dataset.run){await api("/api/tasks/"+encodeURIComponent(id)+"/run",{method:"POST"});$("#message").textContent="Analiz kuyruğa alındı."}else{const d=await api("/api/tasks/"+encodeURIComponent(id));$("#detail-"+id).innerHTML="<pre>"+esc(JSON.stringify({assignments:d.assignments,outputs:d.agent_outputs,run_state:d.run_state},null,2))+"</pre>"}await loadTasks()}catch(err){$("#message").textContent=err.message}});
 $("#saveKey").onclick=async()=>{apiKey=$("#key").value.trim();sessionStorage.setItem("ai_company_key",apiKey);await refresh()};
