@@ -46,6 +46,29 @@ store = TaskStore(DB_PATH)
 app = FastAPI(title="New Akkurt AI Company", version="0.2.1")
 app.mount("/assets", StaticFiles(directory=WEB_DIR), name="assets")
 
+# The admin pages are single-file HTML with inline scripts/styles, so script-src/style-src keep
+# 'unsafe-inline'. The remaining directives still stop framing, base-tag hijack, plugin content,
+# cross-origin form posts and any off-site script/connection.
+_SECURITY_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; "
+        "form-action 'self'; frame-ancestors 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+}
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    for name, value in _SECURITY_HEADERS.items():
+        response.headers.setdefault(name, value)
+    return response
+
 _worker_stop_event = threading.Event()
 _worker_thread: threading.Thread | None = None
 _worker_lock = threading.Lock()
@@ -233,18 +256,14 @@ def database_status() -> dict[str, Any]:
     try:
         store.list_tasks(limit=1)
         return {"backend": backend, "connected": True, "configured": configured, "error": None}
-    except Exception as exc:  # expose safe diagnostic text, never credentials
-        message = str(exc)
-        safe_message = message[:240] if message else type(exc).__name__
-        for key in required + ("GEMINI_API_KEY",):
-            secret = os.getenv(key, "")
-            if secret:
-                safe_message = safe_message.replace(secret, "[redacted]")
+    except Exception as exc:  # /readyz is unauthenticated: expose only the error class
+        error_type = type(exc).__name__
+        print(f"database_status: connection check failed; error_type={error_type}", flush=True)
         return {
             "backend": backend,
             "connected": False,
             "configured": configured,
-            "error": safe_message,
+            "error": error_type,
         }
 
 

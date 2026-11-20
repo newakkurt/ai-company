@@ -51,6 +51,16 @@ SIGNATURE = (
 )
 
 
+def _env_int(name: str, default: int) -> int:
+    """Tolerant int env parse: a typo must not take down /readyz or the mailbox loop."""
+    raw = os.getenv(name, "")
+    try:
+        return int(raw) if raw.strip() else default
+    except ValueError:
+        print(f"mailbox: invalid integer for {name}; using default {default}", flush=True)
+        return default
+
+
 @dataclass
 class MailConfig:
     imap_host: str = ""
@@ -78,15 +88,15 @@ class MailConfig:
         )
         return cls(
             imap_host=os.getenv("MAIL_IMAP_HOST", "").strip(),
-            imap_port=int(os.getenv("MAIL_IMAP_PORT", "993") or 993),
+            imap_port=_env_int("MAIL_IMAP_PORT", 993),
             smtp_host=os.getenv("MAIL_SMTP_HOST", "").strip(),
-            smtp_port=int(os.getenv("MAIL_SMTP_PORT", "465") or 465),
+            smtp_port=_env_int("MAIL_SMTP_PORT", 465),
             user=user,
             password=os.getenv("MAIL_PASSWORD", ""),
             from_addr=os.getenv("MAIL_FROM", "").strip() or user,
             mode=mode if mode in {"draft", "auto_reply"} else "draft",
-            max_per_day=int(os.getenv("MAIL_MAX_REPLIES_PER_DAY", "20") or 20),
-            max_per_sender_per_day=int(os.getenv("MAIL_MAX_REPLIES_PER_SENDER_PER_DAY", "2") or 2),
+            max_per_day=_env_int("MAIL_MAX_REPLIES_PER_DAY", 20),
+            max_per_sender_per_day=_env_int("MAIL_MAX_REPLIES_PER_SENDER_PER_DAY", 2),
             knowledge=os.getenv("MAIL_KNOWLEDGE", "").strip(),
             allowed_link_prefixes=prefixes,
             trusted_auth_servers=tuple(
