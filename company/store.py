@@ -473,6 +473,37 @@ class SupabaseTaskStore:
             "error_type": error_type}, "return=minimal")
 
 
+    def list_product_inventory(self, limit: int = 100):
+        with self._connect() as db:
+            rows = db.execute("""SELECT i.*, r.name, r.version, r.release_status, r.summary,
+                r.sha256, r.artifact_bytes FROM product_inventory i
+                JOIN product_releases r USING(product_id)
+                ORDER BY i.updated_at DESC LIMIT ?""", (max(1,min(limit,200)),)).fetchall()
+        return [dict(row) for row in rows]
+
+    def update_product_inventory(self, product_id: str, changes: dict):
+        allowed = {"category", "catalog_status", "price_minor", "currency",
+                   "stock_policy", "quantity", "internal_notes"}
+        if not changes or set(changes) - allowed:
+            raise ValueError("Invalid inventory fields")
+        changes["updated_at"] = utc_now()
+        assignments = ", ".join(f"{key}=?" for key in changes)
+        with self._connect() as db:
+            db.execute(f"UPDATE product_inventory SET {assignments} WHERE product_id=?",
+                       (*changes.values(), product_id))
+        return next((x for x in self.list_product_inventory(200) if x["product_id"] == product_id), None)
+
+    def ensure_product_inventory(self, release: dict):
+        sku = "SKU-" + "".join(ch for ch in release["product_id"] if ch.isalnum()).upper()[:24]
+        name = release.get("name","").lower()
+        category = "network_tools" if any(k in name for k in ("network","config","switch","firewall")) else "software"
+        now = utc_now()
+        with self._connect() as db:
+            db.execute("""INSERT OR IGNORE INTO product_inventory
+                (product_id,sku,category,catalog_status,internal_notes,created_at,updated_at)
+                VALUES (?,?,?,'review','Newly generated product; requires owner quality review.',?,?)""",
+                (release["product_id"], sku, category, now, now))
+
     def update_product_release_status(self, product_id: str, status: str):
         if status not in ("review_required", "approved_for_sale", "withdrawn"):
             raise ValueError("Invalid product release status")
@@ -590,6 +621,32 @@ class SupabaseTaskStore:
             "select": "product_id,name,version,summary,release_status,sha256,artifact_bytes,created_at",
             "order": "created_at.desc", "limit": str(max(1, min(limit, 100))),
         })
+
+    def list_product_inventory(self, limit: int = 100):
+        return self._request("product_inventory", params={
+            "select": "*,product_releases(name,version,release_status,summary)",
+            "order": "updated_at.desc", "limit": str(max(1, min(limit, 200))),
+        })
+
+    def update_product_inventory(self, product_id: str, changes: dict):
+        allowed = {"category", "catalog_status", "price_minor", "currency",
+                   "stock_policy", "quantity", "internal_notes"}
+        if not changes or set(changes) - allowed:
+            raise ValueError("Invalid inventory fields")
+        changes["updated_at"] = utc_now()
+        rows = self._request("product_inventory", "PATCH",
+            {"product_id": f"eq.{product_id}"}, changes, "return=representation")
+        return rows[0] if rows else None
+
+    def ensure_product_inventory(self, release: dict):
+        sku = "SKU-" + re.sub(r"[^A-Za-z0-9]", "", release["product_id"]).upper()[:24]
+        category = "network_tools" if any(k in release.get("name","").lower()
+                    for k in ("network","config","switch","firewall")) else "software"
+        self._request("product_inventory", "POST", {"on_conflict":"product_id"}, {
+            "product_id": release["product_id"], "sku": sku,
+            "category": category, "catalog_status": "review",
+            "internal_notes": "Newly generated product; requires owner quality review.",
+        }, "resolution=ignore-duplicates,return=minimal")
 
     def create_approval_request(self, action: str, scope: dict, requested_by: str, expires_hours: int = 24):
         now = datetime.now(timezone.utc)
@@ -732,6 +789,16 @@ class TaskStore:
                 );
                 CREATE INDEX IF NOT EXISTS idx_product_releases_created
                     ON product_releases(created_at);
+                CREATE TABLE IF NOT EXISTS product_inventory (
+                    product_id TEXT PRIMARY KEY REFERENCES product_releases(product_id) ON DELETE CASCADE,
+                    sku TEXT NOT NULL UNIQUE, category TEXT NOT NULL DEFAULT 'software',
+                    catalog_status TEXT NOT NULL DEFAULT 'draft',
+                    price_minor INTEGER, currency TEXT NOT NULL DEFAULT 'USD',
+                    stock_policy TEXT NOT NULL DEFAULT 'unlimited_digital',
+                    quantity INTEGER, internal_notes TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+                );
+
 
                 CREATE TABLE IF NOT EXISTS product_entitlements (
                     entitlement_id TEXT PRIMARY KEY, event_id TEXT NOT NULL UNIQUE,
@@ -1283,6 +1350,7 @@ class TaskStore:
                  base64.b64encode(artifact).decode("ascii"), digest, len(artifact),
                  release.get("created_at") or utc_now()),
             )
+        self.ensure_product_inventory(release)
         return self.get_product_release(release["product_id"])
 
     def get_product_release(self, product_id: str):
