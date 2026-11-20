@@ -640,7 +640,7 @@ class SupabaseTaskStore:
         return rows[0] if rows else None
 
     def ensure_product_inventory(self, release: dict):
-        sku = "SKU-" + re.sub(r"[^A-Za-z0-9]", "", release["product_id"]).upper()[:24]
+        sku = "SKU-" + "".join(ch for ch in release["product_id"] if ch.isalnum()).upper()[:24]
         category = "network_tools" if any(k in release.get("name","").lower()
                     for k in ("network","config","switch","firewall")) else "software"
         self._request("product_inventory", "POST", {"on_conflict":"product_id"}, {
