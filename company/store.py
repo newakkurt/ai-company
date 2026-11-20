@@ -473,6 +473,151 @@ class SupabaseTaskStore:
             "error_type": error_type}, "return=minimal")
 
 
+    def update_product_release_status(self, product_id: str, status: str):
+        if status not in ("review_required", "approved_for_sale", "withdrawn"):
+            raise ValueError("Invalid product release status")
+        rows = self._request("product_releases", "PATCH", {
+            "product_id": f"eq.{product_id}",
+        }, {"release_status": status}, "return=representation")
+        return rows[0] if rows else None
+
+    def create_product_entitlement(self, event_id: str, subscription_id: str,
+                                   product_id: str, buyer_email: str | None,
+                                   buyer_name: str | None):
+        item = {
+            "entitlement_id": f"ent-{uuid.uuid4().hex}",
+            "event_id": event_id, "subscription_id": subscription_id,
+            "product_id": product_id, "buyer_email": buyer_email,
+            "buyer_name": buyer_name, "status": "active",
+            "delivery_status": "pending", "created_at": utc_now(),
+            "updated_at": utc_now(),
+        }
+        inserted = self._request("product_entitlements", "POST", {
+            "on_conflict": "subscription_id",
+        }, item, "resolution=ignore-duplicates,return=representation")
+        if inserted:
+            return {"created": True, "entitlement": inserted[0]}
+        existing = self._request("product_entitlements", params={
+            "select": "*", "subscription_id": f"eq.{subscription_id}", "limit": "1",
+        })
+        return {"created": False, "entitlement": existing[0] if existing else None}
+
+    def get_product_entitlement_by_subscription(self, subscription_id: str):
+        rows = self._request("product_entitlements", params={
+            "select": "*", "subscription_id": f"eq.{subscription_id}", "limit": "1",
+        })
+        return rows[0] if rows else None
+
+    def get_product_download_token_for_entitlement(self, entitlement_id: str):
+        rows = self._request("product_download_tokens", params={
+            "select": "token_hash,status,download_count,max_downloads,expires_at",
+            "entitlement_id": f"eq.{entitlement_id}", "limit": "1",
+        })
+        return rows[0] if rows else None
+
+    def get_product_entitlement(self, entitlement_id: str):
+        rows = self._request("product_entitlements", params={
+            "select": "*", "entitlement_id": f"eq.{entitlement_id}", "limit": "1",
+        })
+        return rows[0] if rows else None
+
+    def update_product_entitlement_status(self, subscription_id: str, status: str):
+        if status not in ("active", "paused", "cancelled", "refunded", "revoked"):
+            raise ValueError("Invalid entitlement status")
+        return self._request("product_entitlements", "PATCH", {
+            "subscription_id": f"eq.{subscription_id}",
+        }, {"status": status, "updated_at": utc_now()}, "return=minimal")
+
+    def update_product_entitlement_delivery(self, entitlement_id: str, status: str):
+        if status not in ("pending", "sent", "manual_required", "failed"):
+            raise ValueError("Invalid delivery status")
+        return self._request("product_entitlements", "PATCH", {
+            "entitlement_id": f"eq.{entitlement_id}",
+        }, {"delivery_status": status,
+            "delivered_at": utc_now() if status == "sent" else None,
+            "updated_at": utc_now()}, "return=minimal")
+
+    def create_product_download_token(self, entitlement_id: str, token_hash: str,
+                                      expires_at: str, max_downloads: int = 5):
+        rows = self._request("product_download_tokens", "POST", {
+            "on_conflict": "entitlement_id",
+        }, {"token_hash": token_hash, "entitlement_id": entitlement_id,
+            "expires_at": expires_at, "max_downloads": max_downloads,
+            "download_count": 0, "status": "active", "created_at": utc_now()},
+            "resolution=ignore-duplicates,return=representation")
+        return bool(rows)
+
+    def consume_product_download(self, token_hash: str):
+        result = self._request("rpc/consume_product_download", "POST",
+                               body={"p_token_hash": token_hash})
+        if isinstance(result, list):
+            return result[0] if result else None
+        return result if isinstance(result, dict) and result else None
+
+    def save_product_release(self, release: dict, artifact: bytes):
+        if not isinstance(artifact, bytes) or not artifact or len(artifact) > MAX_PRODUCT_ARTIFACT_BYTES:
+            raise ValueError("Product artifact is empty or exceeds the 1.5 MB storage limit")
+        _validate_product_artifact(artifact)
+        digest = hashlib.sha256(artifact).hexdigest()
+        if release.get("checksum") and release["checksum"] != digest:
+            raise ValueError("Product artifact checksum does not match release metadata")
+        manifest = {k: v for k, v in release.items()
+                    if k not in {"download_path", "checksum_path", "backup_path"}}
+        item = {
+            "product_id": release["product_id"],
+            "name": release["name"],
+            "version": release["version"],
+            "summary": release.get("summary", ""),
+            "release_status": release.get("release_status", "review_required"),
+            "manifest_json": manifest,
+            "artifact_base64": base64.b64encode(artifact).decode("ascii"),
+            "sha256": digest,
+            "artifact_bytes": len(artifact),
+            "created_at": release.get("created_at") or utc_now(),
+        }
+        self._request("product_releases", "POST", {"on_conflict": "product_id"}, item,
+                     "resolution=merge-duplicates,return=minimal")
+        self.ensure_product_inventory(release)
+        return self.get_product_release(item["product_id"])
+
+    def get_product_release(self, product_id: str):
+        rows = self._request("product_releases", params={
+            "select": "*", "product_id": f"eq.{product_id}", "limit": "1",
+        })
+        return rows[0] if rows else None
+
+    def list_product_releases(self, limit: int = 50):
+        return self._request("product_releases", params={
+            "select": "product_id,name,version,summary,release_status,sha256,artifact_bytes,created_at",
+            "order": "created_at.desc", "limit": str(max(1, min(limit, 100))),
+        })
+
+    def list_product_inventory(self, limit: int = 100):
+        return self._request("product_inventory", params={
+            "select": "*,product_releases(name,version,release_status,summary)",
+            "order": "updated_at.desc", "limit": str(max(1, min(limit, 200))),
+        })
+
+    def update_product_inventory(self, product_id: str, changes: dict):
+        allowed = {"category", "catalog_status", "price_minor", "currency",
+                   "stock_policy", "quantity", "internal_notes"}
+        if not changes or set(changes) - allowed:
+            raise ValueError("Invalid inventory fields")
+        changes["updated_at"] = utc_now()
+        rows = self._request("product_inventory", "PATCH",
+            {"product_id": f"eq.{product_id}"}, changes, "return=representation")
+        return rows[0] if rows else None
+
+    def ensure_product_inventory(self, release: dict):
+        sku = "SKU-" + "".join(ch for ch in release["product_id"] if ch.isalnum()).upper()[:24]
+        name = release.get("name", "").lower()
+        category = "network_tools" if any(k in name for k in ("network", "config", "switch", "firewall")) else "software"
+        self._request("product_inventory", "POST", {"on_conflict": "product_id"}, {
+            "product_id": release["product_id"], "sku": sku,
+            "category": category, "catalog_status": "review",
+            "internal_notes": "Newly generated product; requires owner quality review.",
+        }, "resolution=ignore-duplicates,return=minimal")
+
     def create_approval_request(self, action: str, scope: dict, requested_by: str, expires_hours: int = 24):
         now = datetime.now(timezone.utc)
         item = {
@@ -1054,7 +1199,7 @@ class TaskStore:
             rows = db.execute("""SELECT i.*, r.name, r.version, r.release_status, r.summary,
                 r.sha256, r.artifact_bytes FROM product_inventory i
                 JOIN product_releases r USING(product_id)
-                ORDER BY i.updated_at DESC LIMIT ?""", (max(1,min(limit,200)),)).fetchall()
+                ORDER BY i.updated_at DESC LIMIT ?""", (max(1, min(limit, 200)),)).fetchall()
         return [dict(row) for row in rows]
 
     def update_product_inventory(self, product_id: str, changes: dict):
@@ -1071,159 +1216,14 @@ class TaskStore:
 
     def ensure_product_inventory(self, release: dict):
         sku = "SKU-" + "".join(ch for ch in release["product_id"] if ch.isalnum()).upper()[:24]
-        name = release.get("name","").lower()
-        category = "network_tools" if any(k in name for k in ("network","config","switch","firewall")) else "software"
+        name = release.get("name", "").lower()
+        category = "network_tools" if any(k in name for k in ("network", "config", "switch", "firewall")) else "software"
         now = utc_now()
         with self._connect() as db:
             db.execute("""INSERT OR IGNORE INTO product_inventory
                 (product_id,sku,category,catalog_status,internal_notes,created_at,updated_at)
                 VALUES (?,?,?,'review','Newly generated product; requires owner quality review.',?,?)""",
                 (release["product_id"], sku, category, now, now))
-
-    def update_product_release_status(self, product_id: str, status: str):
-        if status not in ("review_required", "approved_for_sale", "withdrawn"):
-            raise ValueError("Invalid product release status")
-        rows = self._request("product_releases", "PATCH", {
-            "product_id": f"eq.{product_id}",
-        }, {"release_status": status}, "return=representation")
-        return rows[0] if rows else None
-
-    def create_product_entitlement(self, event_id: str, subscription_id: str,
-                                   product_id: str, buyer_email: str | None,
-                                   buyer_name: str | None):
-        item = {
-            "entitlement_id": f"ent-{uuid.uuid4().hex}",
-            "event_id": event_id, "subscription_id": subscription_id,
-            "product_id": product_id, "buyer_email": buyer_email,
-            "buyer_name": buyer_name, "status": "active",
-            "delivery_status": "pending", "created_at": utc_now(),
-            "updated_at": utc_now(),
-        }
-        inserted = self._request("product_entitlements", "POST", {
-            "on_conflict": "subscription_id",
-        }, item, "resolution=ignore-duplicates,return=representation")
-        if inserted:
-            return {"created": True, "entitlement": inserted[0]}
-        existing = self._request("product_entitlements", params={
-            "select": "*", "subscription_id": f"eq.{subscription_id}", "limit": "1",
-        })
-        return {"created": False, "entitlement": existing[0] if existing else None}
-
-    def get_product_entitlement_by_subscription(self, subscription_id: str):
-        rows = self._request("product_entitlements", params={
-            "select": "*", "subscription_id": f"eq.{subscription_id}", "limit": "1",
-        })
-        return rows[0] if rows else None
-
-    def get_product_download_token_for_entitlement(self, entitlement_id: str):
-        rows = self._request("product_download_tokens", params={
-            "select": "token_hash,status,download_count,max_downloads,expires_at",
-            "entitlement_id": f"eq.{entitlement_id}", "limit": "1",
-        })
-        return rows[0] if rows else None
-
-    def get_product_entitlement(self, entitlement_id: str):
-        rows = self._request("product_entitlements", params={
-            "select": "*", "entitlement_id": f"eq.{entitlement_id}", "limit": "1",
-        })
-        return rows[0] if rows else None
-
-    def update_product_entitlement_status(self, subscription_id: str, status: str):
-        if status not in ("active", "paused", "cancelled", "refunded", "revoked"):
-            raise ValueError("Invalid entitlement status")
-        return self._request("product_entitlements", "PATCH", {
-            "subscription_id": f"eq.{subscription_id}",
-        }, {"status": status, "updated_at": utc_now()}, "return=minimal")
-
-    def update_product_entitlement_delivery(self, entitlement_id: str, status: str):
-        if status not in ("pending", "sent", "manual_required", "failed"):
-            raise ValueError("Invalid delivery status")
-        return self._request("product_entitlements", "PATCH", {
-            "entitlement_id": f"eq.{entitlement_id}",
-        }, {"delivery_status": status,
-            "delivered_at": utc_now() if status == "sent" else None,
-            "updated_at": utc_now()}, "return=minimal")
-
-    def create_product_download_token(self, entitlement_id: str, token_hash: str,
-                                      expires_at: str, max_downloads: int = 5):
-        rows = self._request("product_download_tokens", "POST", {
-            "on_conflict": "entitlement_id",
-        }, {"token_hash": token_hash, "entitlement_id": entitlement_id,
-            "expires_at": expires_at, "max_downloads": max_downloads,
-            "download_count": 0, "status": "active", "created_at": utc_now()},
-            "resolution=ignore-duplicates,return=representation")
-        return bool(rows)
-
-    def consume_product_download(self, token_hash: str):
-        result = self._request("rpc/consume_product_download", "POST",
-                               body={"p_token_hash": token_hash})
-        if isinstance(result, list):
-            return result[0] if result else None
-        return result if isinstance(result, dict) and result else None
-
-    def save_product_release(self, release: dict, artifact: bytes):
-        if not isinstance(artifact, bytes) or not artifact or len(artifact) > MAX_PRODUCT_ARTIFACT_BYTES:
-            raise ValueError("Product artifact is empty or exceeds the 1.5 MB storage limit")
-        _validate_product_artifact(artifact)
-        digest = hashlib.sha256(artifact).hexdigest()
-        if release.get("checksum") and release["checksum"] != digest:
-            raise ValueError("Product artifact checksum does not match release metadata")
-        manifest = {k: v for k, v in release.items()
-                    if k not in {"download_path", "checksum_path", "backup_path"}}
-        item = {
-            "product_id": release["product_id"],
-            "name": release["name"],
-            "version": release["version"],
-            "summary": release.get("summary", ""),
-            "release_status": release.get("release_status", "review_required"),
-            "manifest_json": manifest,
-            "artifact_base64": base64.b64encode(artifact).decode("ascii"),
-            "sha256": digest,
-            "artifact_bytes": len(artifact),
-            "created_at": release.get("created_at") or utc_now(),
-        }
-        self._request("product_releases", "POST", {"on_conflict": "product_id"}, item,
-                     "resolution=merge-duplicates,return=minimal")
-        self.ensure_product_inventory(release)
-        return self.get_product_release(item["product_id"])
-
-    def get_product_release(self, product_id: str):
-        rows = self._request("product_releases", params={
-            "select": "*", "product_id": f"eq.{product_id}", "limit": "1",
-        })
-        return rows[0] if rows else None
-
-    def list_product_releases(self, limit: int = 50):
-        return self._request("product_releases", params={
-            "select": "product_id,name,version,summary,release_status,sha256,artifact_bytes,created_at",
-            "order": "created_at.desc", "limit": str(max(1, min(limit, 100))),
-        })
-
-    def list_product_inventory(self, limit: int = 100):
-        return self._request("product_inventory", params={
-            "select": "*,product_releases(name,version,release_status,summary)",
-            "order": "updated_at.desc", "limit": str(max(1, min(limit, 200))),
-        })
-
-    def update_product_inventory(self, product_id: str, changes: dict):
-        allowed = {"category", "catalog_status", "price_minor", "currency",
-                   "stock_policy", "quantity", "internal_notes"}
-        if not changes or set(changes) - allowed:
-            raise ValueError("Invalid inventory fields")
-        changes["updated_at"] = utc_now()
-        rows = self._request("product_inventory", "PATCH",
-            {"product_id": f"eq.{product_id}"}, changes, "return=representation")
-        return rows[0] if rows else None
-
-    def ensure_product_inventory(self, release: dict):
-        sku = "SKU-" + "".join(ch for ch in release["product_id"] if ch.isalnum()).upper()[:24]
-        category = "network_tools" if any(k in release.get("name","").lower()
-                    for k in ("network","config","switch","firewall")) else "software"
-        self._request("product_inventory", "POST", {"on_conflict":"product_id"}, {
-            "product_id": release["product_id"], "sku": sku,
-            "category": category, "catalog_status": "review",
-            "internal_notes": "Newly generated product; requires owner quality review.",
-        }, "resolution=ignore-duplicates,return=minimal")
 
     def update_product_release_status(self, product_id: str, status: str):
         if status not in ("review_required", "approved_for_sale", "withdrawn"):
