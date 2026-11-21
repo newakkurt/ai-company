@@ -26,10 +26,20 @@ MAX_FILES = 18
 MAX_FILE_BYTES = 180_000
 MAX_TOTAL_BYTES = 900_000
 ALLOWED_SUFFIXES = {".py", ".md", ".txt", ".json", ".yaml", ".yml", ".toml", ".html", ".css", ".js", ".ts", ".sql", ".cfg"}
-SECRET_PATTERNS = [
-    re.compile(r"(?i)(api[_-]?key|password|secret|token)\s*[:=]\s*['\"][^'\"]{8,}['\"]"),
-    re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
-]
+SECRET_ASSIGNMENT = re.compile(r"(?i)(api[_-]?key|password|secret|token)\s*[:=]\s*['\"]([^'\"]{8,})['\"]")
+PRIVATE_KEY = re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")
+# The generation prompt tells the model to use placeholders for configuration, so obvious
+# placeholders must not reject the whole package; real-looking literals still do.
+PLACEHOLDER_RE = re.compile(
+    r"(?i)(your[_ -]|change[_-]?me|example|placeholder|sample|dummy|replace|redacted|"
+    r"<[^>]+>|\$\{[^}]+\}|\{\{[^}]+\}\}|x{4,}|\*{4,}|\.{3}|todo|env(ironment)?[_ ]var)"
+)
+
+
+def contains_hardcoded_secret(content: str) -> bool:
+    if PRIVATE_KEY.search(content):
+        return True
+    return any(not PLACEHOLDER_RE.search(match.group(2)) for match in SECRET_ASSIGNMENT.finditer(content))
 RISK_PATTERNS = [
     re.compile(r"(?i)\b(eval|exec)\s*\("),
     re.compile(r"(?i)\b(subprocess|os\.system|pty\.)"),
@@ -115,13 +125,18 @@ def _clean_files(raw: object) -> tuple[dict[str, str], list[str]]:
         total += len(content.encode("utf-8"))
         if total > MAX_TOTAL_BYTES:
             raise ValueError("Generated source exceeds total size limit")
-        if any(pattern.search(content) for pattern in SECRET_PATTERNS):
+        if contains_hardcoded_secret(content):
             raise ValueError(f"Possible hard-coded secret found in {name}; package rejected")
         if path.suffix == ".py":
             try:
                 ast.parse(content, filename=name)
-            except SyntaxError as exc:
-                warnings.append(f"{name}: Python syntax error at line {exc.lineno}: {exc.msg}")
+            except (SyntaxError, ValueError) as exc:
+                # Never package or offer for sale code that cannot even be parsed.
+                raise ValueError(
+                    f"Generated Python file {name} has a syntax error "
+                    f"(line {getattr(exc, 'lineno', '?')}): {getattr(exc, 'msg', exc)}; "
+                    "no release package was created"
+                ) from exc
         for pattern in RISK_PATTERNS:
             if pattern.search(content):
                 warnings.append(f"{name}: manual security review required ({pattern.pattern})")
@@ -230,18 +245,30 @@ Requirements:
     }
 
 
+def _version_key(text: str) -> tuple:
+    """Sort key for 'x.y.z' (anything else sorts first), so 'latest' is deterministic."""
+    found = re.search(r"(\d+)\.(\d+)\.(\d+)", text)
+    return tuple(int(part) for part in found.groups()) if found else (-1, -1, -1)
+
+
 def product_metadata(product_id: str) -> dict:
+    """Manifest of the highest released version (glob order is filesystem-dependent)."""
     if not re.fullmatch(r"prd-[a-f0-9]{12}", product_id):
         raise FileNotFoundError(product_id)
     matches = list((OUTPUT_ROOT / product_id).glob("*/manifest.json"))
     if not matches:
         raise FileNotFoundError(product_id)
-    return json.loads(matches[0].read_text(encoding="utf-8"))
+    latest = max(matches, key=lambda path: _version_key(path.parent.name))
+    return json.loads(latest.read_text(encoding="utf-8"))
 
 
 def product_zip_path(product_id: str) -> Path:
-    product_metadata(product_id)
+    """Archive of the same version product_metadata reports."""
+    manifest = product_metadata(product_id)
+    expected = OUTPUT_ROOT / product_id / f"{product_id}-v{manifest.get('version', '')}.zip"
+    if expected.is_file():
+        return expected
     matches = list((OUTPUT_ROOT / product_id).glob("*.zip"))
     if not matches:
         raise FileNotFoundError(product_id)
-    return matches[0]
+    return max(matches, key=lambda path: _version_key(path.name))
