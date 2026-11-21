@@ -8,6 +8,7 @@ import io
 import os
 import sqlite3
 import stat
+import time
 import zipfile
 import uuid
 from urllib.error import HTTPError, URLError
@@ -20,6 +21,9 @@ DB_PATH = ROOT / "data" / "company.db"
 # comfortably exceed the slowest single LLM call (retries and timeouts included),
 # otherwise a second worker re-claims a task that is still being processed.
 STALE_LEASE_MINUTES = 15
+# Leases last STALE_LEASE_MINUTES, so scanning for expired ones on every 15 s poll is wasted
+# Supabase traffic. The hosted store re-checks at most this often.
+REQUEUE_CHECK_SECONDS = 60
 MAX_PRODUCT_ARTIFACT_BYTES = 1_500_000
 
 
@@ -67,6 +71,8 @@ def utc_now() -> str:
 
 class SupabaseTaskStore:
     """Server-side PostgREST client protected by a private pre-request API-key gate."""
+
+    _last_requeue_check = float("-inf")  # first claim always scans; then at most every REQUEUE_CHECK_SECONDS
 
     def __init__(self):
         # SUPABASE_URL must be the project API origin only. Do not silently
@@ -278,7 +284,10 @@ class SupabaseTaskStore:
 
     def claim_next_task(self):
         """Atomically claim one analysis-only task; concurrent pollers cannot claim it twice."""
-        self.requeue_stale_tasks()
+        now_monotonic = time.monotonic()
+        if now_monotonic - self._last_requeue_check >= REQUEUE_CHECK_SECONDS:
+            self._last_requeue_check = now_monotonic
+            self.requeue_stale_tasks()
         rows = self._request("tasks", params={
             "select": "task_id", "status": "eq.planned",
             "execution_mode": "eq.dry_run", "approval_required": "eq.false",
