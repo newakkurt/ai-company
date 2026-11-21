@@ -631,6 +631,29 @@ def _load_bmc_product_level_map() -> dict:
     return value
 
 
+SUMMARY_PAGE_SIZE = 1000   # Supabase API max-rows defaults to 1000: larger pages are silently cut
+SUMMARY_ROW_CAP = 20000
+
+
+def _fetch_all_rows(table: str, order: str, cap: int = SUMMARY_ROW_CAP) -> tuple[list[dict], bool]:
+    """Page through a table so totals are not silently computed from a truncated slice.
+
+    Returns (rows, truncated). `truncated` is True when the safety cap stopped the scan.
+    """
+    rows: list[dict] = []
+    while len(rows) < cap:
+        want = min(SUMMARY_PAGE_SIZE, cap - len(rows))
+        batch = store._request(table, params={
+            "select": "*", "order": order, "limit": str(want), "offset": str(len(rows)),
+        })
+        if not isinstance(batch, list) or not batch:
+            return rows, False
+        rows.extend(batch)
+        if len(batch) < want:
+            return rows, False
+    return rows, True  # cap reached: totals may be incomplete (also when exactly `cap` rows exist)
+
+
 def _env_decimal(name: str, default: str) -> Decimal:
     try:
         value = Decimal(os.getenv(name, "").strip() or default)
@@ -1020,29 +1043,6 @@ def payments_status():
         "webhook_endpoint":"https://ai-company-ferd.onrender.com/webhooks/buymeacoffee",
         "mode":"live_events_only; test events ignored"
     }
-
-
-SUMMARY_PAGE_SIZE = 1000   # Supabase API max-rows defaults to 1000: larger pages are silently cut
-SUMMARY_ROW_CAP = 20000
-
-
-def _fetch_all_rows(table: str, order: str, cap: int = SUMMARY_ROW_CAP) -> tuple[list[dict], bool]:
-    """Page through a table so totals are not silently computed from a truncated slice.
-
-    Returns (rows, truncated). `truncated` is True when the safety cap stopped the scan.
-    """
-    rows: list[dict] = []
-    while len(rows) < cap:
-        want = min(SUMMARY_PAGE_SIZE, cap - len(rows))
-        batch = store._request(table, params={
-            "select": "*", "order": order, "limit": str(want), "offset": str(len(rows)),
-        })
-        if not isinstance(batch, list) or not batch:
-            return rows, False
-        rows.extend(batch)
-        if len(batch) < want:
-            return rows, False
-    return rows, True  # cap reached: totals may be incomplete (also when exactly `cap` rows exist)
 
 
 @app.get("/api/payments/summary", dependencies=[Depends(require_api_key)])
