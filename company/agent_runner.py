@@ -4,6 +4,9 @@ import os
 from .agents import load_agents, route_task
 from .llm import get_provider
 from .store import TaskStore
+from .logsetup import get_logger
+
+log = get_logger("agent_runner")
 
 # Roles that need live public-web evidence (companies, competitors, demand).
 SEARCH_AGENTS = frozenset({"research_intelligence", "marketing_growth", "product_business"})
@@ -149,7 +152,7 @@ def run_task(task_id: str, store=None, provider=None) -> list[dict]:
             # as quoted evidence instead of letting them write market claims from memory.
             from .research_sources import demand_evidence_block
             evidence, count = demand_evidence_block()
-            print(f"agent_worker: web evidence items={count} agent={agent.id} task={task_id}", flush=True)
+            log.info(f"agent_worker: web evidence items={count} agent={agent.id} task={task_id}")
             if evidence:
                 evidence_context = "\n\n" + evidence
         prompt = (
@@ -160,10 +163,10 @@ def run_task(task_id: str, store=None, provider=None) -> list[dict]:
             f"{evidence_context}"
             f"{specialist_context}"
         )
-        print(f"agent_worker: requesting agent={agent.id} task={task_id}", flush=True)
+        log.info(f"agent_worker: requesting agent={agent.id} task={task_id}")
         from .harness.runtime import generate_with_context
         output = _checkpoint(generate_with_context(provider, agent, build_system_prompt(agent), prompt))
         store.record_agent_output(task_id, agent.id, output)
-        print(f"agent_worker: saved agent={agent.id} task={task_id}", flush=True)
+        log.info(f"agent_worker: saved agent={agent.id} task={task_id}")
         results.append({"agent_id": agent.id, "output": output})
     return results

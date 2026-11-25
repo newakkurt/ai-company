@@ -14,6 +14,9 @@ from datetime import datetime, timedelta, timezone
 
 from .agents import load_agents
 from .dead_letter import archive_if_exhausted
+from .logsetup import get_logger
+
+log = get_logger("scheduler")
 
 # Turkey has no DST (fixed UTC+3 since 2016); avoids a tzdata dependency on Windows.
 TR_TZ = timezone(timedelta(hours=3))
@@ -249,7 +252,7 @@ def seed_due_tasks(store, now: datetime | None = None) -> list[str]:
                     store, task_id, max_retries=retry_limit, min_age_minutes=retry_delay
                 )
     if created:
-        print(f"scheduler: seeded {len(created)} task(s): {', '.join(created)}", flush=True)
+        log.info(f"scheduler: seeded {len(created)} task(s): {', '.join(created)}")
     if enabled:
         print(
             "scheduler: enabled legacy fixed analysis task(s): " + ", ".join(enabled),

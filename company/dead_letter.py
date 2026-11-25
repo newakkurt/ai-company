@@ -3,6 +3,9 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import json
+from .logsetup import get_logger
+
+log = get_logger("dead_letter")
 
 
 def archive_if_exhausted(store, task_id: str, max_retries: int = 2,
@@ -84,5 +87,5 @@ def archive_if_exhausted(store, task_id: str, max_retries: int = 2,
         }, [], retries + 1)
         safe_record(task_id, "failed", "escalated", "retry_budget_exhausted", review_id=review_id)
     except Exception as exc:  # noqa: BLE001
-        print(f"dead_letter: escalation failed; error_type={type(exc).__name__}", flush=True)
+        log.warning(f"dead_letter: escalation failed; error_type={type(exc).__name__}")
     return True

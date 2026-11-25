@@ -19,6 +19,9 @@ from .scheduler import seed_due_tasks
 from .store import TaskStore
 from .harness.state_machine import safe_record
 from .harness.routing import PrivacyRoutingError
+from .logsetup import get_logger
+
+log = get_logger("worker")
 
 REQUIRED_ENV = (
     "SUPABASE_URL",
@@ -70,9 +73,9 @@ def _escalate_to_human(task_id: str, reason: str, error_type: str, review_id: st
         if review_id is None:
             review_id = HumanReviewQueue().enqueue(task_id, reason, {"error_type": error_type})
         safe_record(task_id, "failed", "escalated", reason, review_id=review_id)
-        print(f"agent_worker: escalated to human; task_id={task_id}; review_id={review_id}", flush=True)
+        log.info(f"agent_worker: escalated to human; task_id={task_id}; review_id={review_id}")
     except Exception as exc:  # noqa: BLE001 - escalation is best-effort and must not mask the failure
-        print(f"agent_worker: escalation failed; error_type={type(exc).__name__}", flush=True)
+        log.warning(f"agent_worker: escalation failed; error_type={type(exc).__name__}")
 
 
 def _request_publish_approval(store, release: dict):
@@ -93,9 +96,9 @@ def _request_publish_approval(store, release: dict):
             f"QA: sözdizimi={qa.get('syntax_parse')}, çalışma testi={qa.get('runtime_tests')}, "
             f"güvenlik={qa.get('security')}\n"
             "⚠️ Üretilen kod çalıştırılmadı; izole ortamda test edilmeden onaylamanız önerilmez."))
-        print(f"agent_worker: publish approval requested; product_id={release['product_id']}", flush=True)
+        log.info(f"agent_worker: publish approval requested; product_id={release['product_id']}")
     except Exception as exc:  # noqa: BLE001
-        print(f"agent_worker: publish approval request failed; error_type={type(exc).__name__}", flush=True)
+        log.warning(f"agent_worker: publish approval request failed; error_type={type(exc).__name__}")
 
 
 def _safe_notify(func, *args):
@@ -103,7 +106,7 @@ def _safe_notify(func, *args):
     try:
         func(*args)
     except Exception as exc:  # noqa: BLE001
-        print(f"agent_worker: notify failed; error_type={type(exc).__name__}", flush=True)
+        log.warning(f"agent_worker: notify failed; error_type={type(exc).__name__}")
 
 
 def notify_due_followups(store=None, now=None):
@@ -149,7 +152,7 @@ def _start_task_heartbeat(store, task_id: str, interval_seconds: int = 60):
         while not stop_event.wait(interval_seconds):
             try:
                 if not heartbeat(task_id):
-                    print(f"agent_worker: task lease no longer owned; task_id={task_id}", flush=True)
+                    log.warning(f"agent_worker: task lease no longer owned; task_id={task_id}")
                     return
             except Exception as exc:  # noqa: BLE001 - heartbeat failures are visible but isolated
                 print(f"agent_worker: heartbeat failed; task_id={task_id}; error_type={type(exc).__name__}",
@@ -167,10 +170,10 @@ def process_one_task(store=None, provider=None):
     store = store or TaskStore()
     task_id = store.claim_next_task()
     if not task_id:
-        print("agent_worker: queue idle; no planned task", flush=True)
+        log.info("agent_worker: queue idle; no planned task")
         return {"status": "idle"}
 
-    print(f"agent_worker: claimed task {task_id}", flush=True)
+    log.info(f"agent_worker: claimed task {task_id}")
     safe_record(task_id, "planned", "running", "worker_claim", mode="analysis_only")
     heartbeat_stop, heartbeat_thread = _start_task_heartbeat(store, task_id)
     try:
@@ -294,7 +297,7 @@ def process_one_task(store=None, provider=None):
 def run_forever(stop_event=None, poll_seconds: int = 15):
     """Poll the durable queue until a shutdown event is received."""
     stop_event = stop_event or threading.Event()
-    print("agent_worker: polling Supabase queue; analysis_only=true", flush=True)
+    log.info("agent_worker: polling Supabase queue; analysis_only=true")
     store = TaskStore()
     last_seed = 0.0
     last_followup_check = 0.0
@@ -324,7 +327,7 @@ def run_forever(stop_event=None, poll_seconds: int = 15):
                 flush=True,
             )
             stop_event.wait(poll_seconds)
-    print("agent_worker: shutdown complete", flush=True)
+    log.info("agent_worker: shutdown complete")
 
 
 def configured_provider_route() -> tuple[str, str]:
@@ -375,7 +378,7 @@ def main():
         parser.error("--poll-seconds must be at least 5")
 
     if args.once:
-        print("agent_worker: starting single-task cycle", flush=True)
+        log.info("agent_worker: starting single-task cycle")
         store = TaskStore()
         try:
             from .crm import verify_unchecked_companies
@@ -393,7 +396,7 @@ def main():
         try:
             seed_due_tasks(store)
         except Exception as exc:  # noqa: BLE001
-            print(f"agent_worker: scheduler failed; error_type={type(exc).__name__}", file=sys.stderr, flush=True)
+            log.warning(f"agent_worker: scheduler failed; error_type={type(exc).__name__}")
         result = process_one_task(store=store)
         return 1 if result["status"] == "failed" else 0
 
