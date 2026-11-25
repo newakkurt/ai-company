@@ -187,6 +187,21 @@ def require_api_key(authorization: str | None = Header(default=None)) -> None:
         raise HTTPException(status_code=401, detail="Invalid API key")
 
 
+def require_approver_key(x_approver_key: str | None = Header(default=None)) -> None:
+    """Optional second key for owner decisions (approve/reject).
+
+    Backward compatible: when AI_COMPANY_APPROVER_KEY is unset, nothing changes and the
+    regular API key is enough. When set, the decision endpoint also needs the
+    ``X-Approver-Key`` header, so a leaked dashboard/API key cannot approve actions.
+    """
+    expected = os.getenv("AI_COMPANY_APPROVER_KEY", "")
+    if not expected:
+        return
+    supplied = (x_approver_key or "").strip()
+    if not hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
+        raise HTTPException(status_code=403, detail="Approver key required")
+
+
 def provider_status() -> dict[str, Any]:
     gemini_configured = bool(os.getenv("GEMINI_API_KEY", "").strip())
     groq_configured = bool(os.getenv("GROQ_API_KEY", "").strip())
@@ -424,7 +439,8 @@ def create_approval(payload: ApprovalRequestInput):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.post("/api/approvals/{approval_id}/decision", dependencies=[Depends(require_api_key)])
+@app.post("/api/approvals/{approval_id}/decision",
+          dependencies=[Depends(require_api_key), Depends(require_approver_key)])
 def decide_approval(approval_id: str, payload: ApprovalDecisionInput):
     try:
         return store.decide_approval_request(
