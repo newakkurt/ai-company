@@ -17,3 +17,6 @@ data/company.db-wal
 .DS_Store
 data/human_review.db*
 data/traces/
+
+# autonomous loop
+auto_loop.log
