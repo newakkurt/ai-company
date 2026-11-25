@@ -29,10 +29,10 @@ Toplu/izinsiz dış iletişim kapalı kalır; gönderim yalnızca insan onaylı,
 - [x] 2.5 `.env.example` ve docs güncelle
 
 ## Faz 3 — Satış hunisi ve görünürlük
-- [ ] 3.1 Mevcut hunisini incele (crm.py, ceo_report.py, web/sales.html) ve boşlukları listele
-- [ ] 3.2 Salt-okunur huni sorgusu: aday → doğrulandı → taslak → onaylandı → gönderildi → yanıt → checkout → ödeme webhook'u → payout → banka (ayrı aşamalar; veri yoksa "unavailable", 0 değil)
-- [ ] 3.3 `/api/sales/funnel` uç noktası (kimlik doğrulamalı) + test
-- [ ] 3.4 `web/sales.html` huniyi gösterir
+- [x] 3.1 Mevcut hunisini incele (crm.py, ceo_report.py, web/sales.html) ve boşlukları listele
+- [x] 3.2 Salt-okunur huni sorgusu: aday → doğrulandı → taslak → onaylandı → gönderildi → yanıt → checkout → ödeme webhook'u → payout → banka (ayrı aşamalar; veri yoksa "unavailable", 0 değil)
+- [x] 3.3 `/api/sales/funnel` uç noktası (kimlik doğrulamalı) + test
+- [x] 3.4 Huni paneli iç `web/crm.html`'de (`sales.html` herkese açık pazarlama sayfası; iç veri konmaz)
 
 ## Faz 4 — Onaylı müşteri iletişimi hattı
 - [ ] 4.1 Mevcut gönderim yolunu incele (mailbox.py, approvals.py, delivery.py)

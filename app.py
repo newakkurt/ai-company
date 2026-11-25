@@ -1352,6 +1352,12 @@ def crm_status():
         "mailbox": services_status()["mail"],
     }
 
+@app.get("/api/sales/funnel", dependencies=[Depends(require_api_key)])
+def sales_funnel():
+    """Read-only funnel with each stage counted separately (missing data is not shown as zero)."""
+    from company.funnel import build_funnel
+    return build_funnel(store)
+
 @app.get("/api/crm/companies", dependencies=[Depends(require_api_key)])
 def crm_companies(q: str = "", stage: str | None = None, limit: int = 100):
     try:

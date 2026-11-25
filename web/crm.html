@@ -15,6 +15,7 @@ main{max-width:1250px;margin:auto;padding:25px 16px 60px}.top{display:flex;justi
 <div><label>Company name</label><input id="name" placeholder="Company Ltd."><label>Country</label><input id="country" placeholder="Türkiye"><label>Website</label><input id="website" placeholder="https://example.com"><label>Industry</label><input id="industry" placeholder="MSP / ISP / manufacturing"></div>
 <div><label>Source name</label><input id="sourceName" placeholder="Company website / public directory"><label>Source URL</label><input id="sourceUrl" placeholder="https://..."><label>Public business contact channel</label><input id="contactChannel" placeholder="Contact form / info@ company address"><label>Business email (only public company address)</label><input id="businessEmail" placeholder="info@company.com"></div>
 </div><label>Identified need</label><textarea id="need" placeholder="Evidence-based network operations need"></textarea><label>Why it fits</label><textarea id="fit" placeholder="Evidence and relevance"></textarea><div class="row"><button id="saveCompany">Save company</button><span id="saveMsg" class="muted"></span></div></div>
+<div class="panel"><div class="top"><h2>Sales funnel</h2><span class="muted small">Each stage is counted separately; a webhook is not a payout and a payout is not a bank receipt. “n/a” means no data source, not zero.</span></div><div id="funnel" class="muted">Connect to load.</div></div>
 <div class="panel"><div class="top"><h2>Pipeline</h2><input id="search" style="max-width:280px" placeholder="Search company / country / industry"></div><div class="tablewrap"><table><thead><tr><th>Company</th><th>Country / industry</th><th>Score</th><th>Stage</th><th>Evidence</th><th>Actions</th></tr></thead><tbody id="companies"><tr><td colspan="6">Connect to load CRM.</td></tr></tbody></table></div></div>
 <div class="cols"><section class="panel"><h2>Offers and follow-ups</h2><div id="offers" class="muted">—</div><div id="followups" class="muted"></div></section><section class="panel"><h2>Suppression / unsubscribe</h2><label>Email address</label><input id="suppressEmail" placeholder="contact@company.com"><label>Reason</label><input id="suppressReason" value="Owner requested no further contact"><button id="suppress" style="margin-top:10px">Block future contact</button><p id="suppressMsg" class="muted small"></p></section></div>
 <section class="panel"><h2>Incoming email classifications</h2><p class="muted small">Connected mailbox logs inbound messages; sensitive matters are escalated. Only owner-approved knowledge can be used for automatic answers. CRM never sends prospect outreach.</p><div id="mail" class="muted">—</div></section>
@@ -67,4 +68,14 @@ $("#saveContact").onclick=async()=>{try{const id=$("#contactCompany").value;cons
 $("#saveFollow").onclick=async()=>{try{const p={company_id:$("#followCompany").value,due_at:new Date($("#followDue").value).toISOString(),note:$("#followNote").value};await api("/api/crm/followups",{method:"POST",body:JSON.stringify(p)});$("#followMsg").textContent="Follow-up scheduled.";await refresh()}catch(e){$("#followMsg").textContent=e.message}};
 $("#suppress").onclick=async()=>{try{const d=await api("/api/crm/suppress",{method:"POST",body:JSON.stringify({email:$("#suppressEmail").value,reason:$("#suppressReason").value})});$("#suppressMsg").textContent=d.email+" blocked from future contact.";await refresh()}catch(e){$("#suppressMsg").textContent=e.message}};
 refresh();
-</script></body></html>
+</script><script>
+async function loadFunnel(){
+ if(!key){return}
+ try{const f=await api("/api/sales/funnel");
+  $("#funnel").innerHTML="<div class='tablewrap'><table><thead><tr><th>Stage</th><th>Count</th><th>Note</th></tr></thead><tbody>"+
+   f.stages.map(x=>"<tr><td>"+esc(x.label)+"</td><td>"+(x.available?esc(x.count)+(x.amount?" ("+esc(x.amount)+")":""):"n/a")+"</td><td class='muted small'>"+esc(x.note||"")+"</td></tr>").join("")+"</tbody></table></div>";
+ }catch(e){$("#funnel").textContent="Funnel unavailable: "+e.message}
+}
+$("#refresh").addEventListener("click",loadFunnel);$("#connect").addEventListener("click",()=>setTimeout(loadFunnel,300));loadFunnel();
+</script>
+</body></html>
