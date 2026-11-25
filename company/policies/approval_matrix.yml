@@ -12,3 +12,4 @@ actions:
   delete_user_data: {approval: true}
   publish_product: {approval: true}
   run_shell_command: {approval: true}
+  send_outreach_email: {approval: true}

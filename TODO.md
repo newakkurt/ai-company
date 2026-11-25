@@ -35,11 +35,11 @@ Toplu/izinsiz dış iletişim kapalı kalır; gönderim yalnızca insan onaylı,
 - [x] 3.4 Huni paneli iç `web/crm.html`'de (`sales.html` herkese açık pazarlama sayfası; iç veri konmaz)
 
 ## Faz 4 — Onaylı müşteri iletişimi hattı
-- [ ] 4.1 Mevcut gönderim yolunu incele (mailbox.py, approvals.py, delivery.py)
-- [ ] 4.2 Taslak teklif → tek kapsamlı `outreach.send` onayı → gönderim; suppression/opt-out kontrolü; günlük limit kalıcı
-- [ ] 4.3 Gelen yanıtı CRM temasına eşle, aşamayı `replied` yap, cevap taslağı onay kuyruğuna
-- [ ] 4.4 Opt-out ("durdur/unsubscribe") algıla → suppression
-- [ ] 4.5 Testler: onaysız gönderim imkânsız, suppression'lı adrese gönderim yok, çift gönderim yok
+- [x] 4.1 Mevcut gönderim yolunu incele (mailbox.py, approvals.py, delivery.py)
+- [x] 4.2 Taslak teklif → tek kapsamlı `outreach.send` onayı → gönderim; suppression/opt-out kontrolü; günlük limit kalıcı
+- [x] 4.3 Gelen yanıt zaten `record_mail` ile CRM'e yazılıyor ve hunide 'Gelen yanıt' olarak sayılıyor; cevaplar mevcut draft modunda (yeni aşama eklenmedi: `crm_companies` aşama kümesi sabit)
+- [x] 4.4 (mevcut, testli: `test_inbound_unsubscribe_creates_suppression`) Opt-out ("durdur/unsubscribe") algıla → suppression
+- [x] 4.5 Testler: onaysız gönderim imkânsız, suppression'lı adrese gönderim yok, çift gönderim yok
 
 ## Faz 5 — Ödeme → teslimat → bildirim
 - [ ] 5.1 İmzalı test webhook'uyla uçtan uca akışı doğrula (ledger 1, entitlement 1, e-posta/teslim bağlantısı, bildirim 1)

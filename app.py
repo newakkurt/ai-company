@@ -1347,7 +1347,8 @@ def crm_status():
                      "human source verification", "fit scoring", "needs analysis",
                      "qualified proposal draft+followup",
                      "inbound classification", "approved-facts replies", "suppression list"],
-        "outbound_sending": False, "human_approval_required": True,
+        "outbound_sending": __import__("company.outreach", fromlist=["x"]).outreach_enabled(),
+        "human_approval_required": True,
         "privacy": "public business sources only; no private personal-data scraping",
         "mailbox": services_status()["mail"],
     }
@@ -1412,6 +1413,36 @@ def crm_offer(company_id: str, product_name: str = "NetCmd PRO"):
         raise HTTPException(status_code=404, detail="Company not found")
     except PermissionError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
+
+class OutreachSendInput(BaseModel):
+    approval_id: str
+
+
+@app.post("/api/crm/offers/{offer_id}/request-send", dependencies=[Depends(require_api_key)])
+def crm_offer_request_send(offer_id: str):
+    """Create the one-time approval request (bound to recipient + exact content) and notify the owner."""
+    from company import outreach
+    try:
+        return outreach.request_send_approval(offer_id, store)
+    except outreach.OutreachBlocked as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/api/crm/offers/{offer_id}/send", dependencies=[Depends(require_api_key)])
+def crm_offer_send(offer_id: str, payload: OutreachSendInput):
+    """Send ONE approved offer to ONE contact. Disabled unless AI_COMPANY_OUTREACH_SEND=true."""
+    from company import outreach
+    try:
+        return outreach.send_offer(offer_id, payload.approval_id, store)
+    except outreach.OutreachDisabled as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except outreach.OutreachBlocked as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ApprovalError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except outreach.OutreachError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
 
 @app.get("/api/crm/offers", dependencies=[Depends(require_api_key)])
 def crm_offers(limit: int = 100):
