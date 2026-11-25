@@ -22,11 +22,11 @@ Toplu/izinsiz dış iletişim kapalı kalır; gönderim yalnızca insan onaylı,
 - [x] 1.2 `python -m compileall -q company app.py` temiz
 
 ## Faz 2 — Telegram: yalnızca satış bildirimi
-- [ ] 2.1 `TELEGRAM_NOTIFY_MODE` (`all` varsayılan | `sales_only`) — notifier.py; satış, iptal/iade, beklenmeyen ödeme ve ONAY istekleri her modda iletilir; görev özeti/hata/rapor gürültüsü `sales_only`'de susar
-- [ ] 2.2 Satış mesajı metni: "Satış tamamlandı — hesabınızı kontrol edin" + dürüstlük notu (webhook ≠ banka); PII yok
-- [ ] 2.3 `ceo-report --send` ve sağlık raporu `sales_only` modunda gönderimi atlar (`--force` ile geçilir)
-- [ ] 2.4 Testler: modlar, onay isteği her modda geçer, satış mesajı içeriği, PII sızıntısı yok
-- [ ] 2.5 `.env.example` ve docs güncelle
+- [x] 2.1 `TELEGRAM_NOTIFY_MODE` (`all` varsayılan | `sales_only`) — notifier.py; satış, iptal/iade, beklenmeyen ödeme ve ONAY istekleri her modda iletilir; görev özeti/hata/rapor gürültüsü `sales_only`'de susar
+- [x] 2.2 Satış mesajı metni: "Satış tamamlandı — hesabınızı kontrol edin" + dürüstlük notu (webhook ≠ banka); PII yok
+- [x] 2.3 `ceo-report --send` ve sağlık raporu `sales_only` modunda gönderimi atlar (`--force` ile geçilir)
+- [x] 2.4 Testler: modlar, onay isteği her modda geçer, satış mesajı içeriği, PII sızıntısı yok
+- [x] 2.5 `.env.example` ve docs güncelle
 
 ## Faz 3 — Satış hunisi ve görünürlük
 - [ ] 3.1 Mevcut hunisini incele (crm.py, ceo_report.py, web/sales.html) ve boşlukları listele

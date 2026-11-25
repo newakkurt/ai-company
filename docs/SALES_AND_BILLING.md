@@ -78,3 +78,11 @@ Live Supabase, Render and GitHub Actions inspection found:
 - Python tests pass on 3.10, 3.11 and 3.12; Supabase security advisor reports zero lints. The 10 foreign-key index and 12 RLS policy performance warnings have been addressed.
 
 The software pipeline is running, but the business is **not yet approved for sale**. The owner must supply real BMC membership/webhook values and the Shop item-to-product mapping; dedicated SMTP must be configured for automatic delivery. Do not create fake payments, contacts, source verification or revenue to make the dashboard appear complete.
+
+## Owner Telegram noise policy (`TELEGRAM_NOTIFY_MODE`)
+
+- `all` (default): unchanged behaviour; task digests, failures, mailbox notices and reports are delivered.
+- `sales_only`: the owner chat receives only (1) sale notices ("Satış tamamlandı — hesabınızı kontrol edin"), (2) approval requests with the one-tap buttons, and (3) payment/delivery alerts (cancellation/refund, unexpected live payment, missing shop-item mapping, delivery e-mail failed with manual link).
+- Approval requests and payment alerts are deliberately **never** silenced: the human gate must stay reachable. Suppressing them would hide pending approvals and manual-delivery links.
+- `ceo-report --send` is skipped in `sales_only` mode unless `--force` is given. The daily report workflow reads the repository variable `TELEGRAM_NOTIFY_MODE`.
+- A sale notice is a webhook record, not bank settlement; the message says so and contains no buyer name or e-mail.

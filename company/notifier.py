@@ -14,6 +14,19 @@ from urllib.request import Request, urlopen
 
 MAX_LEN = 3800  # Telegram hard limit is 4096 characters.
 
+# TELEGRAM_NOTIFY_MODE=sales_only keeps the owner chat quiet except for messages that need
+# action or report money: sales, approval requests (the human gate must stay reachable) and
+# payment/delivery alerts. Default "all" preserves the previous behaviour.
+ALWAYS_DELIVER_CATEGORIES = frozenset({"sale", "approval", "alert", "forced"})
+
+
+def notify_mode() -> str:
+    return "sales_only" if os.getenv("TELEGRAM_NOTIFY_MODE", "all").strip().lower() == "sales_only" else "all"
+
+
+def category_allowed(category: str) -> bool:
+    return notify_mode() == "all" or category in ALWAYS_DELIVER_CATEGORIES
+
 
 def owner_chat_id() -> str:
     """Owner chat: TELEGRAM_OWNER_CHAT_ID, else the first allow-listed chat."""
@@ -39,8 +52,13 @@ def notifier_configured() -> bool:
     return bool(os.getenv("TELEGRAM_BOT_TOKEN", "").strip() and owner_chat_id())
 
 
-def notify_owner(text: str, sender=None, reply_markup: dict | None = None) -> bool:
-    """Send a message to the owner. Returns False instead of raising."""
+def notify_owner(text: str, sender=None, reply_markup: dict | None = None, category: str = "info") -> bool:
+    """Send a message to the owner. Returns False instead of raising.
+
+    ``category`` is one of info (default), sale, approval, alert, forced; see ALWAYS_DELIVER_CATEGORIES.
+    """
+    if not category_allowed(category):
+        return False
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = owner_chat_id()
     text = (text or "").strip()
@@ -64,14 +82,15 @@ def notify_owner(text: str, sender=None, reply_markup: dict | None = None) -> bo
 
 
 _SALE_HEADLINES = {
-    "membership.started": "✅ Satış tamamlandı",
-    "membership.updated": "🔁 Üyelik yenilendi / güncellendi",
+    "membership.started": "✅ Satış tamamlandı — hesabınızı kontrol edin",
+    "extra_purchase.created": "✅ Satış tamamlandı — hesabınızı kontrol edin",
+    "membership.updated": "🔁 Üyelik yenilendi / güncellendi — hesabınızı kontrol edin",
 }
 
 
 def format_sale_message(event_type: str, membership: dict) -> str:
     """Sale notice. Deliberately excludes buyer e-mail/name (no PII in chat logs)."""
-    headline = _SALE_HEADLINES.get(event_type, "✅ Satış bildirimi")
+    headline = _SALE_HEADLINES.get(event_type, "✅ Satış bildirimi — hesabınızı kontrol edin")
     product = membership.get("membership_level_name") or "NetCmd PRO"
     amount = membership.get("amount")
     currency = membership.get("currency") or ""
@@ -80,18 +99,19 @@ def format_sale_message(event_type: str, membership: dict) -> str:
         f"Ürün: {product}\n"
         f"Tutar: {amount} {currency}\n"
         "Kaynak: Buy Me a Coffee (imzalı webhook doğrulandı)\n\n"
-        "🏦 Bankanızı / BMC bakiyenizi kontrol edin. "
-        "Para hesabınıza geçmeden gelir sayılmaz."
+        "🏦 Hesabınızı kontrol edin: Bankanızı / BMC bakiyenizi doğrulayın. "
+        "Bu bildirim webhook kaydıdır; para hesabınıza geçmeden gelir sayılmaz."
     )
 
 
 def notify_sale(event_type: str, membership: dict, sender=None) -> bool:
-    return notify_owner(format_sale_message(event_type, membership), sender=sender)
+    return notify_owner(format_sale_message(event_type, membership), sender=sender, category="sale")
 
 
 def notify_cancellation(subscription_id: str, status: str, sender=None) -> bool:
     return notify_owner(
-        f"⚠️ Üyelik {status}: {subscription_id}\nGelir etkisini kontrol edin.", sender=sender
+        f"⚠️ Üyelik {status}: {subscription_id}\nGelir etkisini kontrol edin.", sender=sender,
+        category="alert",
     )
 
 
@@ -102,7 +122,7 @@ def notify_unexpected_payment(event_type: str, reason: str, data: dict, sender=N
         f"otomatik aktivasyon yapılmadı.\nOlay: {event_type}\nNeden: {reason}\n"
         f"Plan ID: {data.get('membership_level_id')} | Tutar: {data.get('amount')} "
         f"{data.get('currency')}\nBankanızı / BMC panelinizi kontrol edin.",
-        sender=sender,
+        sender=sender, category="alert",
     )
 
 
@@ -150,4 +170,4 @@ def notify_approval_request(approval: dict, sender=None, extra: str = "") -> boo
         return False
     text = format_approval_message(approval) + (("\n\n" + extra.strip()) if extra.strip() else "")
     return notify_owner(text, sender=sender,
-                        reply_markup=approval_keyboard(approval["approval_id"]))
+                        reply_markup=approval_keyboard(approval["approval_id"]), category="approval")

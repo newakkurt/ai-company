@@ -533,7 +533,8 @@ async def _handle_bmc_extra_purchase(event: dict, event_key: str, data: dict):
             await asyncio.to_thread(
                 notify_owner,
                 f"⚠️ BMC shop item eşlemesi eksik. Extra ID: {extra_id or 'missing'}; "
-                "BMC_EXTRA_PRODUCT_MAP ayarını tamamlayın."
+                "BMC_EXTRA_PRODUCT_MAP ayarını tamamlayın.",
+                category="alert",
             )
             raise HTTPException(status_code=503, detail=f"BMC shop item {extra_id or 'unknown'} is not mapped.")
 
@@ -679,7 +680,8 @@ async def _deliver_product_entitlement(entitlement: dict, release: dict) -> str:
             notify_owner,
             f"💳 Ürün satışı alındı; e-posta gönderilemedi.\n"
             f"Alıcı: {recipient}\nÜrün: {release['name']}\n"
-            f"Teslimat bağlantısı (7 gün / 5 indirme):\n{download_url}"
+            f"Teslimat bağlantısı (7 gün / 5 indirme):\n{download_url}",
+            category="alert",
         )
     return status
 
