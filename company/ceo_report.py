@@ -105,6 +105,21 @@ def _collect_tasks(store, since: datetime) -> dict:
     }
 
 
+def _collect_agents(store, now: datetime, days: int = 7) -> dict:
+    """Which of the configured roles actually produced a persisted output in the last ``days`` days."""
+    from .agents import load_agents
+    roster = [a.id for a in load_agents()]
+    cutoff = (now - timedelta(days=days)).isoformat()
+    rows = _fetch(store, "agent_outputs", {
+        "select": "agent_id,created_at", "created_at": f"gte.{cutoff}", "limit": "2000"})
+    active = {str(r.get("agent_id")) for r in rows if r.get("agent_id")}
+    return {
+        "days": days, "roster": len(roster),
+        "active": sorted(a for a in roster if a in active),
+        "silent": sorted(a for a in roster if a not in active),
+    }
+
+
 def _collect_crm(store, now: datetime, since: datetime) -> dict:
     companies = _fetch(store, "crm_companies", {
         "select": "company_id,stage,source_type,source_validation_status", "limit": "1000"})
@@ -196,6 +211,7 @@ def collect(store, hours: int = 24, readyz_url: str | None = None,
     return {
         "generated_at": now.isoformat(), "hours": int(hours),
         "tasks": _section(_collect_tasks, store, since),
+        "agents": _section(_collect_agents, store, now),
         "crm": _section(_collect_crm, store, now, since),
         "payments": _section(_collect_payments, store, since),
         "products": _section(_collect_products, store, since),
@@ -272,6 +288,13 @@ def format_report(data: dict) -> str:
         lines += [f"• {d}" for d in t["recent_completed"]]
     else:
         lines.append(_na(t))
+
+    a = data.get("agents") or {}
+    if a.get("available"):
+        line = f"🤖 Ajanlar (son {a['days']} gün): {len(a['active'])}/{a['roster']} rol çıktı üretti"
+        if a["silent"]:
+            line += " | sessiz: " + ", ".join(a["silent"])
+        lines += ["", line]
 
     lines += ["", "👥 CRM / müşteri kazanımı"]
     if c.get("available"):

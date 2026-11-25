@@ -42,17 +42,17 @@ Toplu/izinsiz dış iletişim kapalı kalır; gönderim yalnızca insan onaylı,
 - [x] 4.5 Testler: onaysız gönderim imkânsız, suppression'lı adrese gönderim yok, çift gönderim yok
 
 ## Faz 5 — Ödeme → teslimat → bildirim
-- [ ] 5.1 İmzalı test webhook'uyla uçtan uca akışı doğrula (ledger 1, entitlement 1, e-posta/teslim bağlantısı, bildirim 1)
-- [ ] 5.2 Tekrarlanan webhook idempotent; iade entitlement'ı iptal eder (test)
-- [ ] 5.3 Gelir paneli: brüt / ücret / iade / abonelik / doğrulanmış banka mutabakatı ayrı
+- [x] 5.1 Uçtan uca akış zaten testli (`test_payment_flow_e2e`: ledger+entitlement+teslimat+tek bildirim)
+- [x] 5.2 Idempotensi ve iade/iptal zaten testli (`test_replayed_webhook_is_idempotent`, `test_refund_is_ledgered...`)
+- [x] 5.3 Gelir paneli zaten ayrı: `/api/payments/summary` ve CEO raporu (brüt/ücret/payout/banka ayrı)
 
 ## Faz 6 — Ajan sürekliliği
-- [ ] 6.1 Zamanlayıcı: 14 rolün her gün/hafta dönüşümlü çalıştığını doğrulayan test + ajan başına son çıktı zamanı raporu
-- [ ] 6.2 Kota/dead-letter için güvenli, sınırlı yeniden deneme (onay gerektirenler asla otomatik)
+- [x] 6.1 Bulgu: 5 rol zamanlanmış işlerde hiç çalışmıyordu → haftalık gözden geçirme tam kadro (`FULL_ROSTER_PLAYBOOKS`); `tests/test_agent_coverage.py`; CEO raporunda 'Ajanlar' satırı (aktif/sessiz roller)
+- [x] 6.2 (mevcut: `seed_due_tasks` sınırlı retry + dead-letter; onay gerektirenler yeniden denenmez) Kota/dead-letter için güvenli, sınırlı yeniden deneme (onay gerektirenler asla otomatik)
 
 ## Faz 7 — Owner'a ait girdiler (otomatik yapılamaz — `docs/OWNER_ACTIONS.md`)
-- [ ] 7.1 `docs/OWNER_ACTIONS.md`: BMC webhook secret + ürün eşleme, SMTP, publish onayı, hukuki sayfalar, Telegram sohbet kimliği, GitHub secret'ları (`CLAUDE_CODE_OAUTH_TOKEN`), Actions'ta PR oluşturma izni, PR birleştirme sırası
-- [ ] 7.2 `/readyz` ve CEO raporunda eksik girdiler açıkça "yapılandırılmadı" görünür
+- [x] 7.1 `docs/OWNER_ACTIONS.md`: BMC webhook secret + ürün eşleme, SMTP, publish onayı, hukuki sayfalar, Telegram sohbet kimliği, GitHub secret'ları (`CLAUDE_CODE_OAUTH_TOKEN`), Actions'ta PR oluşturma izni, PR birleştirme sırası
+- [x] 7.2 Mevcut: CEO raporunun hazırlık bölümü eksik girdileri listeler (`test_readiness_gaps_are_listed_for_the_owner`)
 
 ## Faz 8 — Kapanış
 - [ ] 8.1 Tüm testler (`python -m unittest discover -s tests`) yeşil

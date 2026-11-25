@@ -48,6 +48,27 @@ def seeded() -> MemStore:
     return s
 
 
+class CeoReportAgentsTests(unittest.TestCase):
+    def test_agent_section_lists_active_and_silent_roles(self):
+        store = MemStore()
+        store.tables = {"agent_outputs": [
+            {"output_id": "o1", "agent_id": "ceo", "created_at": RECENT},
+            {"output_id": "o2", "agent_id": "qa_testing", "created_at": RECENT},
+            {"output_id": "o3", "agent_id": "finance_revenue_ops", "created_at": OLD},  # 5 days old: still inside the 7-day window
+        ]}
+        section = ceo_report._collect_agents(store, NOW)
+        self.assertEqual(section["roster"], 14)
+        self.assertEqual(section["active"], ["ceo", "finance_revenue_ops", "qa_testing"])
+        self.assertIn("security_compliance", section["silent"])
+
+    def test_report_line_is_present_and_survives_failures(self):
+        data = ceo_report.collect(seeded(), now=NOW)
+        text = ceo_report.format_report(data)
+        self.assertIn("🤖 Ajanlar (son 7 gün)", text)
+        data["agents"] = {"available": False, "error": "RuntimeError"}
+        self.assertNotIn("🤖", ceo_report.format_report(data))
+
+
 class CeoReportTests(unittest.TestCase):
     def test_sections_reflect_database_rows(self):
         data = ceo_report.collect(seeded(), now=NOW)

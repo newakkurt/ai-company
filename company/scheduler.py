@@ -89,7 +89,8 @@ PLAYBOOKS: tuple[Playbook, ...] = (
     Playbook(
         "weekly-review", "weekly",
         ("chief_of_staff", "product_business", "marketing_growth", "data_analytics",
-         "qa_testing", "security_compliance", "finance_revenue_ops", "memory_knowledge"),
+         "qa_testing", "security_compliance", "finance_revenue_ops", "memory_knowledge",
+         "network_infrastructure", "technology_architect"),
         "Weekly company review: pick the single highest-value revenue experiment for next week, "
         "list blockers, stale work and risks, and define measurable acceptance criteria. "
         "Report revenue only from records supplied in this task; if none, state that no verified "
@@ -171,10 +172,18 @@ FACTORY_SPECIALISTS = (
 )
 
 
+# The once-a-week company review uses its whole roster so that every one of the 14 roles
+# (incl. finance, security, memory, architecture, network) runs at least weekly. Routine daily
+# tasks stay at CEO + two specialists to protect free-tier quota.
+FULL_ROSTER_PLAYBOOKS = frozenset({"weekly-review"})
+
+
 def agents_for_playbook(playbook: Playbook) -> list[str]:
-    """Keep routine tasks to CEO + two specialists; factory gets four specialists."""
+    """Keep routine tasks to CEO + two specialists; factory gets four; weekly review gets all."""
     if playbook.slug == "digital-product-factory":
         specialists = list(FACTORY_SPECIALISTS)
+    elif playbook.slug in FULL_ROSTER_PLAYBOOKS:
+        specialists = list(playbook.agents)
     else:
         specialists = list(playbook.agents[:2])
     return ["ceo", *specialists]
