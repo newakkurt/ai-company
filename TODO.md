@@ -55,7 +55,7 @@ Toplu/izinsiz dış iletişim kapalı kalır; gönderim yalnızca insan onaylı,
 - [x] 7.2 Mevcut: CEO raporunun hazırlık bölümü eksik girdileri listeler (`test_readiness_gaps_are_listed_for_the_owner`)
 
 ## Faz 8 — Kapanış
-- [ ] 8.1 Tüm testler (`python -m unittest discover -s tests`) yeşil
-- [ ] 8.2 Sır taraması (commit edilen dosyalarda anahtar/token yok)
-- [ ] 8.3 PR açıklaması: dosyalar, test komutu/sonucu, riskler, gereken onaylar (AGENTS.md madde 9)
-- [ ] 8.4 Yalnızca otonom yapılabilen tüm maddeler bitince ve testler doğrulanınca `.gorev_tamamlandi` oluştur (Faz 7 maddeleri owner'a devredilmiş sayılır)
+- [x] 8.1 Tüm testler (`python -m unittest discover -s tests`) yeşil
+- [x] 8.2 Sır taraması (commit edilen dosyalarda anahtar/token yok)
+- [x] 8.3 PR #87 açıldı; açıklama: dosyalar, test komutu/sonucu, riskler, gereken onaylar (AGENTS.md madde 9)
+- [x] 8.4 Yalnızca otonom yapılabilen tüm maddeler bitince ve testler doğrulanınca `.gorev_tamamlandi` oluştur (Faz 7 maddeleri owner'a devredilmiş sayılır)
