@@ -78,3 +78,28 @@ Live Supabase, Render and GitHub Actions inspection found:
 - Python tests pass on 3.10, 3.11 and 3.12; Supabase security advisor reports zero lints. The 10 foreign-key index and 12 RLS policy performance warnings have been addressed.
 
 The software pipeline is running, but the business is **not yet approved for sale**. The owner must supply real BMC membership/webhook values and the Shop item-to-product mapping; dedicated SMTP must be configured for automatic delivery. Do not create fake payments, contacts, source verification or revenue to make the dashboard appear complete.
+
+## Owner Telegram noise policy (`TELEGRAM_NOTIFY_MODE`)
+
+- `all` (default): unchanged behaviour; task digests, failures, mailbox notices and reports are delivered.
+- `sales_only`: the owner chat receives only (1) sale notices ("Satış tamamlandı — hesabınızı kontrol edin"), (2) approval requests with the one-tap buttons, and (3) payment/delivery alerts (cancellation/refund, unexpected live payment, missing shop-item mapping, delivery e-mail failed with manual link).
+- Approval requests and payment alerts are deliberately **never** silenced: the human gate must stay reachable. Suppressing them would hide pending approvals and manual-delivery links.
+- `ceo-report --send` is skipped in `sales_only` mode unless `--force` is given. The daily report workflow reads the repository variable `TELEGRAM_NOTIFY_MODE`.
+- A sale notice is a webhook record, not bank settlement; the message says so and contains no buyer name or e-mail.
+
+## Approved one-to-one outreach (`AI_COMPANY_OUTREACH_SEND`, default off)
+
+Flow for one CRM offer: human-verified qualified company → contact with a recorded legal basis → offer draft →
+`POST /api/crm/offers/{offer_id}/request-send` (creates a `send_outreach_email` approval bound to the offer id,
+the recipient and the SHA-256 of the exact subject+body, and sends the owner the Telegram buttons) → owner approves →
+`POST /api/crm/offers/{offer_id}/send` with `{"approval_id": ...}`.
+
+Safeguards enforced in code (`company/outreach.py`, tests in `tests/test_outreach.py`):
+- disabled unless `AI_COMPANY_OUTREACH_SEND=true` and the mailbox is configured;
+- suppressed, opted-out, unverified-company and unverified-legal-basis contacts are blocked;
+- approval is one-time, content-bound and single-recipient; any edit invalidates it; there is no bulk send;
+- persisted daily cap per recipient and overall (the same limiter as mail replies); an opt-out line is always present;
+- the offer is claimed atomically (`draft` → `approved` → `sent`), a failure restores `draft`, spends the approval and is never retried automatically;
+- inbound replies are logged by the mailbox loop; "unsubscribe"/"iletişimden çık…" creates a suppression.
+
+Enabling it is an owner decision that also depends on the KVKK/ETK/GDPR review (ROADMAP item 9).

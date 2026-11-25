@@ -48,6 +48,7 @@ def main():
     ceo.add_argument("--hours", type=int, default=24)
     ceo.add_argument("--readyz-url", default="", help="Live /readyz URL for commerce/worker readiness")
     ceo.add_argument("--send", action="store_true", help="Send to the owner Telegram chat")
+    ceo.add_argument("--force", action="store_true", help="Send even when TELEGRAM_NOTIFY_MODE=sales_only")
     args = parser.parse_args()
 
     if args.command == "doctor":
@@ -148,13 +149,15 @@ def main():
             raise SystemExit(0 if ok else 1)
     elif args.command == "ceo-report":
         from .ceo_report import build_report
-        from .notifier import notifier_configured, notify_owner
+        from .notifier import notifier_configured, notify_mode, notify_owner
         text = build_report(hours=args.hours, readyz_url=args.readyz_url or None)
         print(text)
         if args.send:
-            if not notifier_configured():
+            if notify_mode() == "sales_only" and not args.force:
+                print("\nTelegram delivery skipped: TELEGRAM_NOTIFY_MODE=sales_only (use --force to send anyway).")
+            elif not notifier_configured():
                 print("\nTelegram delivery skipped: TELEGRAM_BOT_TOKEN and TELEGRAM_OWNER_CHAT_ID are not set.")
-            elif not notify_owner(text):
+            elif not (notify_owner(text, category="forced") if args.force else notify_owner(text)):
                 print("\nTelegram delivery FAILED.")
                 raise SystemExit(1)
             else:

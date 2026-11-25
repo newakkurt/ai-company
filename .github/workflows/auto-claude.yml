@@ -1,0 +1,133 @@
+name: Auto Claude (autonomous TODO loop)
+
+# Her 2 saatte bir TODO.md'deki ilk [ ] maddeden devam eder. Çalışma YALNIZCA
+# WORK_BRANCH dalına push edilir (AGENTS.md: main'e doğrudan push yok, main = auto-deploy).
+# Bu job'a Supabase/Telegram/BMC/SMTP gibi iş sırları VERİLMEZ; yalnızca Claude kimlik bilgisi vardır.
+# NOT: GitHub zamanlanmış workflow'ları yalnızca varsayılan daldaki dosyadan çalıştırır; bu dosya main'e
+# birleşene kadar `schedule` tetiklenmez (PR birleştirme owner kararıdır).
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 */2 * * *'
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: auto-claude
+  cancel-in-progress: false
+
+env:
+  WORK_BRANCH: ai/claude/autonomous-sales-loop
+
+jobs:
+  continue-work:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - name: Checkout work branch (create from default branch if missing)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Switch to work branch
+        run: |
+          set -e
+          if git ls-remote --exit-code --heads origin "$WORK_BRANCH" >/dev/null 2>&1; then
+            git checkout -B "$WORK_BRANCH" "origin/$WORK_BRANCH"
+          else
+            git checkout -b "$WORK_BRANCH"
+          fi
+
+      - name: Check completion marker
+        id: gate
+        env:
+          HAS_OAUTH: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+          HAS_API: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+        run: |
+          if [ -f .gorev_tamamlandi ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Görev tamamlandı (.gorev_tamamlandi var); atlanıyor." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$HAS_OAUTH" != "true" ] && [ "$HAS_API" != "true" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::CLAUDE_CODE_OAUTH_TOKEN veya ANTHROPIC_API_KEY secret'ı tanımlı değil; atlanıyor."
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Node
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up Python
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies and Claude Code
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          python -m pip install -r requirements.txt httpx
+          npm install -g @anthropic-ai/claude-code
+
+      - name: Run Claude (limit dolsa akış kırılmaz)
+        if: steps.gate.outputs.run == 'true'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          timeout 95m claude -p "CLAUDE.md ve TODO.md dosyalarını oku, kaldığın yerden devam et. Bittiğinde .gorev_tamamlandi dosyasını oluştur." --dangerously-skip-permissions || true
+
+      - name: Run tests (informational; sonucu özete yaz)
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          if python -m unittest discover -s tests > /tmp/tests.log 2>&1; then
+            echo "Testler: GEÇTİ" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Testler: BAŞARISIZ (dal yine de kaydedildi; PR birleştirmeden önce düzeltin)" >> "$GITHUB_STEP_SUMMARY"
+            tail -30 /tmp/tests.log >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Secret scan before commit
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          git add -A
+          # Anahtar/token benzeri desenler stage'de varsa commit'i durdur.
+          if git diff --cached -U0 | grep -E -i '(sk-ant-[A-Za-z0-9_-]{10,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|[0-9]{8,10}:AA[A-Za-z0-9_-]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)'; then
+            echo "::error::Olası sır tespit edildi; commit/push iptal."
+            git reset
+            exit 1
+          fi
+          git reset -q
+
+      - name: Commit and push to work branch (never main)
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Değişiklik yok." >> "$GITHUB_STEP_SUMMARY"
+          else
+            git commit -m "auto: TODO loop progress ($(date -u +%Y-%m-%dT%H:%MZ))"
+          fi
+          git pull --rebase origin "$WORK_BRANCH" 2>/dev/null || true
+          git push origin "HEAD:refs/heads/$WORK_BRANCH"
+
+      - name: Ensure a pull request exists
+        if: steps.gate.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=$(gh pr list --head "$WORK_BRANCH" --state open --json number --jq 'length')
+          if [ "$n" = "0" ]; then
+            gh pr create --base "${{ github.event.repository.default_branch }}" --head "$WORK_BRANCH" \
+              --title "Autonomous sales loop (Claude)" \
+              --body "Otomatik ilerleme dalı. Birleştirmeden önce testlerin yeşil olduğunu ve AGENTS.md madde 5'i (birer birer birleştir, deploy 'live' olunca sonrakini) doğrulayın. Onay kapıları değiştirilmedi." \
+              || echo "::warning::PR otomatik oluşturulamadı (Actions'ta 'Allow GitHub Actions to create pull requests' kapalı olabilir)."
+          fi
