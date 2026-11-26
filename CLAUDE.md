@@ -24,6 +24,7 @@ Her oturum başlangıcında önce `TODO.md` dosyasını oku. Tamamlanan her adı
 
 Bu kuralın bu depodaki sınırları (yukarıdaki kuralları geçersiz kılmaz):
 - Çalışma dalı `ai/claude/autonomous-sales-loop`; `main`'e doğrudan push yok (AGENTS.md madde 1). Otomasyon yalnızca bu dala yazar.
-- `TODO.md` Faz 7 (owner'a ait girdiler: BMC sırları, SMTP, yayın onayı, hukuki sayfalar) otomatik yapılamaz; `docs/OWNER_ACTIONS.md`'de belgelenmesi yeterlidir. `.gorev_tamamlandi` için otonom yapılabilen tüm maddelerin bitmesi yeterlidir.
+- `TODO.md`'deki "Owner'a ait" bölümü (BMC sırları, SMTP, yayın onayı, hukuki sayfalar) otomatik yapılamaz; `docs/OWNER_ACTIONS.md`'de belgelenmesi yeterlidir. `.gorev_tamamlandi` için otonom yapılabilen tüm maddelerin bitmesi yeterlidir.
+- Telegram (`company/telegram*.py`, `company/notifier.py`) çalışıyor; TODO.md açıkça istemedikçe değiştirilmez.
 - Onay kapıları, ödeme/webhook güvenliği ve `company/harness/escalation.py` zayıflatılmaz; dış eylem (gönderme, yayın, harcama, silme) açık onay olmadan yapılmaz.
 - Her commit öncesi `python -m unittest discover -s tests` yeşil olmalı. Sır commit edilmez.

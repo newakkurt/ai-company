@@ -1,61 +1,43 @@
-# TODO — Otonom satış sistemi (ai-company)
+# TODO — AI projesini tamamla (eksik mühendislik maddeleri)
 
-Çalışma dalı: `ai/claude/autonomous-sales-loop` (asla doğrudan `main`; bkz. AGENTS.md).
-Kural: her adım küçük, test edilebilir; bittiğinde anında `[x]` yapılır. Oturum kesilirse ilk `[ ]` maddeden devam edilir.
+Çalışma dalı: `ai/claude/autonomous-sales-loop` (asla doğrudan `main`; bkz. AGENTS.md). Dal `main`'den sıfırlandı; PR #87 birleşti.
+Kural: her adım küçük ve testli; bittiğinde anında `[x]` yapılır. Oturum kesilirse ilk açık maddeden devam edilir.
 
-Ana hedef: Ajanların (14 rol) sürekli çalışıp talep araştırdığı, ürün/site ürettiği, aday firmaları değerlendirdiği,
-onaylı müşteri iletişimi ve ödeme/teslimat hattıyla **kendi kendine satış yapan** bir sistem; Telegram'a yalnızca
-satış tamamlandığında "hesabınızı kontrol edin" bildirimi gelsin.
+**Telegram'a dokunulmaz**: `company/telegram*.py`, `company/notifier.py` ve bildirim davranışı çalışıyor; değiştirme.
+Sınırlar: onay kapıları, ödeme/webhook güvenliği, sırlar commit edilmez, bütçe $0, dış eylem (gönderme/yayın/harcama/silme) onaysız yapılmaz.
+Kanıt kuralı: BACKLOG/ROADMAP kutusu yalnızca gerçek kod+test kanıtıyla işaretlenir; canlı doğrulama gereken madde "owner" olarak kalır.
 
-Sınırlar (değişmez): onay kapıları, ödeme/webhook güvenliği, KVKK/ETK, bütçe $0, sırlar commit edilmez.
-Toplu/izinsiz dış iletişim kapalı kalır; gönderim yalnızca insan onaylı, tek tek, suppression listesine uyarak yapılır.
+## Faz A — Operatör: dead-letter inceleme ve güvenli yeniden oynatma
+- [ ] A1 `company/dead_letter.py`, `store.requeue_failed_task` ve scheduler yeniden deneme mantığını oku (telegram_ops'a dokunma)
+- [ ] A2 `company/ops.py`: `list_dead_letters` (redakte edilmiş, sır/PII yok) ve `replay_task` (yalnızca `approval_required=false`; onay gerektiren asla; denetim olayı yazar)
+- [ ] A3 API: `GET /api/ops/dead-letters`, `POST /api/ops/dead-letters/{task_id}/replay` (API anahtarı zorunlu)
+- [ ] A4 Testler: onaylı-kapılı görev yeniden oynatılamaz; çift oynatma yok; çıktı redakte; anahtarsız erişim yok
 
-## Faz 0 — Altyapı
-- [x] 0.1 TODO.md oluştur
-- [x] 0.2 CLAUDE.md'ye kalıcı devam kuralını ekle (mevcut içeriği koru)
-- [x] 0.3 `.github/workflows/auto-claude.yml` (2 saatte bir + manuel; çalışma dalına push, main'e değil)
-- [x] 0.4 `auto_loop.sh` ve `auto_loop.ps1` (limitte 15 dk bekle, `claude -c -p` ile devam)
-- [x] 0.5 Workflow YAML + `auto_loop.sh` sözdizimi doğrulandı (`auto_loop.ps1` bu ortamda pwsh olmadığından çalıştırılarak doğrulanamadı)
+## Faz B — Yedekleme ve geri yükleme provası
+- [ ] B1 `company/backup.py`: görev/CRM/ürün/ödeme tablolarını JSONL + `manifest.json` (SHA-256, satır sayısı) olarak dışa aktar; sır sütunları asla yazılmaz
+- [ ] B2 `verify`: manifest hash + satır sayısı + gerekli anahtar kontrolü; kurcalamayı yakalar
+- [ ] B3 CLI `backup-export` / `backup-verify`; `docs/BACKUP_RESTORE.md` (owner'ın uygulayacağı prova adımları)
+- [ ] B4 Testler: round-trip, bozuk dosya, eksik tablo, sır sütunu sızmaz
 
-## Faz 1 — Taban
-- [x] 1.1 Saat-bağımlı testi düzelt: `test_autonomy.test_quota_failure_waits_24_hours_without_groq_fallback` (sabit tarih vs gerçek saat); tüm testler yeşil
-- [x] 1.2 `python -m compileall -q company app.py` temiz
+## Faz C — Sağlayıcı maliyet/token telemetrisi ve bütçe kesici
+- [ ] C1 `company/llm.py` çağrı ve kullanım (usage) yollarını oku
+- [ ] C2 Çağrı başına token kullanımını (sağlayıcı, model, token sayısı; metin yok) olay olarak kaydet
+- [ ] C3 `AI_COMPANY_MONTHLY_TOKEN_BUDGET` (0=kapalı): aşımda yeni LLM çağrısı reddedilir, görev "budget_exceeded" ile başarısız olur ve otomatik yeniden denenmez
+- [ ] C4 CEO raporuna aylık token kullanımı satırı (veri yoksa "yok", 0 değil)
+- [ ] C5 Testler
 
-## Faz 2 — Telegram: yalnızca satış bildirimi
-- [x] 2.1 `TELEGRAM_NOTIFY_MODE` (`all` varsayılan | `sales_only`) — notifier.py; satış, iptal/iade, beklenmeyen ödeme ve ONAY istekleri her modda iletilir; görev özeti/hata/rapor gürültüsü `sales_only`'de susar
-- [x] 2.2 Satış mesajı metni: "Satış tamamlandı — hesabınızı kontrol edin" + dürüstlük notu (webhook ≠ banka); PII yok
-- [x] 2.3 `ceo-report --send` ve sağlık raporu `sales_only` modunda gönderimi atlar (`--force` ile geçilir)
-- [x] 2.4 Testler: modlar, onay isteği her modda geçer, satış mesajı içeriği, PII sızıntısı yok
-- [x] 2.5 `.env.example` ve docs güncelle
+## Faz D — CRM operatör akışı
+- [ ] D1 İletişim eklerken `legal_basis` doğrulaması/varsayılanı incele (`POST /api/crm/companies/{id}/contacts`)
+- [ ] D2 `web/crm.html`: teklif listesinde "gönderim onayı iste" (request-send) düğmesi + durum; gönderim kapalıysa nedenini göster
+- [ ] D3 Testler (uç nokta davranışı; HTML'de düğme)
 
-## Faz 3 — Satış hunisi ve görünürlük
-- [x] 3.1 Mevcut hunisini incele (crm.py, ceo_report.py, web/sales.html) ve boşlukları listele
-- [x] 3.2 Salt-okunur huni sorgusu: aday → doğrulandı → taslak → onaylandı → gönderildi → yanıt → checkout → ödeme webhook'u → payout → banka (ayrı aşamalar; veri yoksa "unavailable", 0 değil)
-- [x] 3.3 `/api/sales/funnel` uç noktası (kimlik doğrulamalı) + test
-- [x] 3.4 Huni paneli iç `web/crm.html`'de (`sales.html` herkese açık pazarlama sayfası; iç veri konmaz)
+## Faz E — Kapanış
+- [ ] E1 `docs/FACTORY_COMPLETION_BACKLOG.md` ve `docs/ROADMAP.md`: yalnızca kanıtlı maddeleri işaretle, açıklamaları güncelle
+- [ ] E2 `docs/OWNER_ACTIONS.md` güncelle (yeni bayraklar: bütçe, yedek)
+- [ ] E3 Tüm testler yeşil, `compileall`, sır taraması
+- [ ] E4 PR aç (dosyalar, test sonucu, riskler, gereken onaylar)
+- [ ] E5 Yalnızca otonom yapılabilen tüm maddeler bitince `.gorev_tamamlandi` oluştur
 
-## Faz 4 — Onaylı müşteri iletişimi hattı
-- [x] 4.1 Mevcut gönderim yolunu incele (mailbox.py, approvals.py, delivery.py)
-- [x] 4.2 Taslak teklif → tek kapsamlı `outreach.send` onayı → gönderim; suppression/opt-out kontrolü; günlük limit kalıcı
-- [x] 4.3 Gelen yanıt zaten `record_mail` ile CRM'e yazılıyor ve hunide 'Gelen yanıt' olarak sayılıyor; cevaplar mevcut draft modunda (yeni aşama eklenmedi: `crm_companies` aşama kümesi sabit)
-- [x] 4.4 (mevcut, testli: `test_inbound_unsubscribe_creates_suppression`) Opt-out ("durdur/unsubscribe") algıla → suppression
-- [x] 4.5 Testler: onaysız gönderim imkânsız, suppression'lı adrese gönderim yok, çift gönderim yok
-
-## Faz 5 — Ödeme → teslimat → bildirim
-- [x] 5.1 Uçtan uca akış zaten testli (`test_payment_flow_e2e`: ledger+entitlement+teslimat+tek bildirim)
-- [x] 5.2 Idempotensi ve iade/iptal zaten testli (`test_replayed_webhook_is_idempotent`, `test_refund_is_ledgered...`)
-- [x] 5.3 Gelir paneli zaten ayrı: `/api/payments/summary` ve CEO raporu (brüt/ücret/payout/banka ayrı)
-
-## Faz 6 — Ajan sürekliliği
-- [x] 6.1 Bulgu: 5 rol zamanlanmış işlerde hiç çalışmıyordu → haftalık gözden geçirme tam kadro (`FULL_ROSTER_PLAYBOOKS`); `tests/test_agent_coverage.py`; CEO raporunda 'Ajanlar' satırı (aktif/sessiz roller)
-- [x] 6.2 (mevcut: `seed_due_tasks` sınırlı retry + dead-letter; onay gerektirenler yeniden denenmez) Kota/dead-letter için güvenli, sınırlı yeniden deneme (onay gerektirenler asla otomatik)
-
-## Faz 7 — Owner'a ait girdiler (otomatik yapılamaz — `docs/OWNER_ACTIONS.md`)
-- [x] 7.1 `docs/OWNER_ACTIONS.md`: BMC webhook secret + ürün eşleme, SMTP, publish onayı, hukuki sayfalar, Telegram sohbet kimliği, GitHub secret'ları (`CLAUDE_CODE_OAUTH_TOKEN`), Actions'ta PR oluşturma izni, PR birleştirme sırası
-- [x] 7.2 Mevcut: CEO raporunun hazırlık bölümü eksik girdileri listeler (`test_readiness_gaps_are_listed_for_the_owner`)
-
-## Faz 8 — Kapanış
-- [x] 8.1 Tüm testler (`python -m unittest discover -s tests`) yeşil
-- [x] 8.2 Sır taraması (commit edilen dosyalarda anahtar/token yok)
-- [x] 8.3 PR #87 açıldı; açıklama: dosyalar, test komutu/sonucu, riskler, gereken onaylar (AGENTS.md madde 9)
-- [x] 8.4 Yalnızca otonom yapılabilen tüm maddeler bitince ve testler doğrulanınca `.gorev_tamamlandi` oluştur (Faz 7 maddeleri owner'a devredilmiş sayılır)
+## Owner'a ait (otomatik yapılamaz — kodlanmaz, kanıt gerektirir)
+BMC canlı ürün/webhook/ödeme/iade testi, ürün yayın onayı, destek posta kutusu, hukuki sayfalar, KVKK/ETK incelemesi,
+ürün lisans/yenileme yaşam döngüsü (canlı BMC verisi gerekir). Ayrıntı: `docs/OWNER_ACTIONS.md`.
