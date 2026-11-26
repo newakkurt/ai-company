@@ -200,6 +200,15 @@ def _is_quota_failure(task: dict) -> bool:
     return False
 
 
+def _is_budget_failure(task: dict) -> bool:
+    """Budget stops are deliberate: no automatic retry; an operator may replay after raising the cap."""
+    for event in reversed(task.get("events") or []):
+        if event.get("event_type") != "agent_task_failed":
+            continue
+        return (event.get("details") or {}).get("error_type") == "BudgetExceeded"
+    return False
+
+
 def due_playbooks(now: datetime | None = None) -> list[tuple[str, Playbook]]:
     now = now or datetime.now(timezone.utc)
     local = now.astimezone(TR_TZ)
@@ -241,6 +250,8 @@ def seed_due_tasks(store, now: datetime | None = None) -> list[str]:
             # this exact fixed analysis playbook. Manual/recovery tasks remain approval-gated.
             if store.enable_scheduled_analysis_task(task_id, playbook.description):
                 enabled.append(task_id)
+        elif existing["status"] == "failed" and _is_budget_failure(existing):
+            continue
         elif existing["status"] == "failed":
             # Bounded: at most 2 retries, spaced 30 min apart, resumes from saved outputs.
             quota_failure = _is_quota_failure(existing)

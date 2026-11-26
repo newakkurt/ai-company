@@ -20,11 +20,11 @@ Kanıt kuralı: BACKLOG/ROADMAP kutusu yalnızca gerçek kod+test kanıtıyla i�
 - [x] B4 Testler: round-trip, bozuk dosya, eksik tablo, sır sütunu sızmaz
 
 ## Faz C — Sağlayıcı maliyet/token telemetrisi ve bütçe kesici
-- [ ] C1 `company/llm.py` çağrı ve kullanım (usage) yollarını oku
-- [ ] C2 Çağrı başına token kullanımını (sağlayıcı, model, token sayısı; metin yok) olay olarak kaydet
-- [ ] C3 `AI_COMPANY_MONTHLY_TOKEN_BUDGET` (0=kapalı): aşımda yeni LLM çağrısı reddedilir, görev "budget_exceeded" ile başarısız olur ve otomatik yeniden denenmez
-- [ ] C4 CEO raporuna aylık token kullanımı satırı (veri yoksa "yok", 0 değil)
-- [ ] C5 Testler
+- [x] C1 `company/llm.py` çağrı ve kullanım (usage) yollarını oku
+- [x] C2 Çağrı başına token kullanımını (sağlayıcı, model, token sayısı; metin yok) olay olarak kaydet
+- [x] C3 `AI_COMPANY_MONTHLY_TOKEN_BUDGET` (0=kapalı): aşımda yeni LLM çağrısı reddedilir, görev "budget_exceeded" ile başarısız olur ve otomatik yeniden denenmez
+- [x] C4 CEO raporuna aylık token kullanımı satırı (veri yoksa "yok", 0 değil)
+- [x] C5 Testler
 
 ## Faz D — CRM operatör akışı
 - [ ] D1 İletişim eklerken `legal_basis` doğrulaması/varsayılanı incele (`POST /api/crm/companies/{id}/contacts`)

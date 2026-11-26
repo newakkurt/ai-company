@@ -120,6 +120,15 @@ def _collect_agents(store, now: datetime, days: int = 7) -> dict:
     }
 
 
+def _collect_llm(store, now: datetime) -> dict:
+    """Month-to-date LLM tokens from recorded llm_usage events (counts only)."""
+    from . import usage
+    totals = usage.month_totals(store, now, use_cache=False)
+    if not totals.get("available"):
+        raise LookupError("llm_usage_unavailable")
+    return totals
+
+
 def _collect_crm(store, now: datetime, since: datetime) -> dict:
     companies = _fetch(store, "crm_companies", {
         "select": "company_id,stage,source_type,source_validation_status", "limit": "1000"})
@@ -212,6 +221,7 @@ def collect(store, hours: int = 24, readyz_url: str | None = None,
         "generated_at": now.isoformat(), "hours": int(hours),
         "tasks": _section(_collect_tasks, store, since),
         "agents": _section(_collect_agents, store, now),
+        "llm": _section(_collect_llm, store, now),
         "crm": _section(_collect_crm, store, now, since),
         "payments": _section(_collect_payments, store, since),
         "products": _section(_collect_products, store, since),
@@ -295,6 +305,17 @@ def format_report(data: dict) -> str:
         if a["silent"]:
             line += " | sessiz: " + ", ".join(a["silent"])
         lines += ["", line]
+
+    m = data.get("llm") or {}
+    if m.get("available") and m.get("agent_calls"):
+        line = f"🧮 LLM token (bu ay): {m['total_tokens']}"
+        if m.get("budget"):
+            line += f" / {m['budget']} bütçe"
+        if m.get("unknown_calls"):
+            line += f" | {m['unknown_calls']} çağrıda kullanım verisi yok"
+        lines += ["", line]
+    elif m.get("available"):
+        lines += ["", "🧮 LLM token (bu ay): yok (kayıt yok)"]
 
     lines += ["", "👥 CRM / müşteri kazanımı"]
     if c.get("available"):

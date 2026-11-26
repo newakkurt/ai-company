@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from company import usage
+
 
 DEFAULT_MAX_OUTPUT_TOKENS = 2048   # analysis reports
 GEMINI_MAX_OUTPUT_TOKENS = 65536   # upper bound accepted for Gemini Flash-class models
@@ -169,6 +171,7 @@ class GeminiProvider:
         else:
             raise GeminiAPIError("Gemini API request attempts were exhausted.")
 
+        usage.add_from_gemini(self.model, data)
         candidates = data.get("candidates") or []
         parts = (candidates[0].get("content") or {}).get("parts") or [] if candidates else []
         content = "\n".join(part.get("text", "") for part in parts).strip()
@@ -318,6 +321,7 @@ class GroqProvider:
         else:
             raise GroqAPIError("Groq API retry attempts were exhausted.")
 
+        usage.add_from_groq(self.model, data)
         choices = data.get("choices") or []
         message = (choices[0].get("message") or {}) if choices else {}
         content = message.get("content")

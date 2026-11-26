@@ -2,6 +2,7 @@
 import os
 
 from .agents import load_agents, route_task
+from . import usage
 from .llm import get_provider
 from .store import TaskStore
 
@@ -162,7 +163,17 @@ def run_task(task_id: str, store=None, provider=None) -> list[dict]:
         )
         print(f"agent_worker: requesting agent={agent.id} task={task_id}", flush=True)
         from .harness.runtime import generate_with_context
-        output = _checkpoint(generate_with_context(provider, agent, build_system_prompt(agent), prompt))
+        usage.check_budget(store)  # BudgetExceeded stops the task before any further paid call
+        usage.begin()
+        try:
+            output = _checkpoint(generate_with_context(provider, agent, build_system_prompt(agent), prompt))
+        finally:
+            summary = usage.collect()
+            if summary:
+                try:
+                    usage.log_usage(store, task_id, agent.id, summary)
+                except Exception as exc:  # noqa: BLE001  telemetry must never fail the task
+                    print(f"usage: could not record telemetry ({type(exc).__name__})", flush=True)
         store.record_agent_output(task_id, agent.id, output)
         print(f"agent_worker: saved agent={agent.id} task={task_id}", flush=True)
         results.append({"agent_id": agent.id, "output": output})
