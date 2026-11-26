@@ -1,4 +1,5 @@
 import argparse
+import json
 
 from .store import TaskStore
 from .orchestrator import doctor
@@ -44,6 +45,12 @@ def main():
     trace.add_argument("--verify", action="store_true")
     sub.add_parser("telegram-poll", help="Receive allowlisted Telegram tasks")
     sub.add_parser("telegram-id", help="Show chat IDs from pending bot updates")
+    bexp = sub.add_parser("backup-export", help="Read-only export of durable records to a new directory (private files; do not commit)")
+    bexp.add_argument("--out", required=True, help="New, empty directory")
+    bver = sub.add_parser("backup-verify", help="Verify a backup directory (checksums and row counts)")
+    bver.add_argument("directory")
+    bplan = sub.add_parser("backup-plan", help="Dry-run restore plan for a verified backup (changes nothing)")
+    bplan.add_argument("directory")
     ceo = sub.add_parser("ceo-report", help="Build the daily CEO report (read-only); --send posts it to the owner on Telegram")
     ceo.add_argument("--hours", type=int, default=24)
     ceo.add_argument("--readyz-url", default="", help="Live /readyz URL for commerce/worker readiness")
@@ -147,6 +154,21 @@ def main():
             ok, reason = verify_trace(args.task_id)
             print("Trace integrity: " + ("OK" if ok else "FAILED — " + reason))
             raise SystemExit(0 if ok else 1)
+    elif args.command in ("backup-export", "backup-verify", "backup-plan"):
+        from . import backup
+        if args.command == "backup-export":
+            try:
+                manifest = backup.export_backup(TaskStore(), args.out)
+            except backup.BackupError as exc:
+                parser.error(str(exc))
+            for table, meta in manifest["tables"].items():
+                print(f"{table}: {meta['rows']} rows")
+            print(f"Source: {manifest['source']} | complete: {manifest['complete']} | errors: {manifest['errors'] or 'none'}")
+            print("Contains personal data: keep this directory private/encrypted and never commit it.")
+            raise SystemExit(0 if manifest["complete"] else 1)
+        result = backup.verify_backup(args.directory) if args.command == "backup-verify" else backup.restore_plan(args.directory)
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        raise SystemExit(0 if result["ok"] else 1)
     elif args.command == "ceo-report":
         from .ceo_report import build_report
         from .notifier import notifier_configured, notify_mode, notify_owner

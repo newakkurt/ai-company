@@ -14,10 +14,10 @@ Kanıt kuralı: BACKLOG/ROADMAP kutusu yalnızca gerçek kod+test kanıtıyla i�
 - [x] A4 Testler: onaylı-kapılı görev yeniden oynatılamaz; çift oynatma yok; çıktı redakte; anahtarsız erişim yok
 
 ## Faz B — Yedekleme ve geri yükleme provası
-- [ ] B1 `company/backup.py`: görev/CRM/ürün/ödeme tablolarını JSONL + `manifest.json` (SHA-256, satır sayısı) olarak dışa aktar; sır sütunları asla yazılmaz
-- [ ] B2 `verify`: manifest hash + satır sayısı + gerekli anahtar kontrolü; kurcalamayı yakalar
-- [ ] B3 CLI `backup-export` / `backup-verify`; `docs/BACKUP_RESTORE.md` (owner'ın uygulayacağı prova adımları)
-- [ ] B4 Testler: round-trip, bozuk dosya, eksik tablo, sır sütunu sızmaz
+- [x] B1 `company/backup.py`: görev/CRM/ürün/ödeme tablolarını JSONL + `manifest.json` (SHA-256, satır sayısı) olarak dışa aktar; sır sütunları asla yazılmaz
+- [x] B2 `verify`: manifest hash + satır sayısı + gerekli anahtar kontrolü; kurcalamayı yakalar
+- [x] B3 CLI `backup-export` / `backup-verify`; `docs/BACKUP_RESTORE.md` (owner'ın uygulayacağı prova adımları)
+- [x] B4 Testler: round-trip, bozuk dosya, eksik tablo, sır sütunu sızmaz
 
 ## Faz C — Sağlayıcı maliyet/token telemetrisi ve bütçe kesici
 - [ ] C1 `company/llm.py` çağrı ve kullanım (usage) yollarını oku

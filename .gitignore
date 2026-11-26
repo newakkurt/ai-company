@@ -20,3 +20,5 @@ data/traces/
 
 # autonomous loop
 auto_loop.log
+# private data backups (contain personal data)
+backups/
