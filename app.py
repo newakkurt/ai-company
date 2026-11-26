@@ -1353,6 +1353,25 @@ def crm_status():
         "mailbox": services_status()["mail"],
     }
 
+@app.get("/api/ops/dead-letters", dependencies=[Depends(require_api_key)])
+def ops_dead_letters(limit: int = 50):
+    """Redacted dead-letter list with a replayable flag per task."""
+    from company import ops
+    return {"items": ops.list_dead_letters(store, limit)}
+
+
+@app.post("/api/ops/dead-letters/{task_id}/replay", dependencies=[Depends(require_api_key)])
+def ops_replay(task_id: str):
+    """Re-queue ONE failed, dry-run, non-approval-gated task (one extra attempt, audited)."""
+    from company import ops
+    try:
+        return ops.replay_task(store, task_id)
+    except ops.TaskNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ops.ReplayBlocked as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @app.get("/api/sales/funnel", dependencies=[Depends(require_api_key)])
 def sales_funnel():
     """Read-only funnel with each stage counted separately (missing data is not shown as zero)."""

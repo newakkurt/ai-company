@@ -8,10 +8,10 @@ Sınırlar: onay kapıları, ödeme/webhook güvenliği, sırlar commit edilmez,
 Kanıt kuralı: BACKLOG/ROADMAP kutusu yalnızca gerçek kod+test kanıtıyla işaretlenir; canlı doğrulama gereken madde "owner" olarak kalır.
 
 ## Faz A — Operatör: dead-letter inceleme ve güvenli yeniden oynatma
-- [ ] A1 `company/dead_letter.py`, `store.requeue_failed_task` ve scheduler yeniden deneme mantığını oku (telegram_ops'a dokunma)
-- [ ] A2 `company/ops.py`: `list_dead_letters` (redakte edilmiş, sır/PII yok) ve `replay_task` (yalnızca `approval_required=false`; onay gerektiren asla; denetim olayı yazar)
-- [ ] A3 API: `GET /api/ops/dead-letters`, `POST /api/ops/dead-letters/{task_id}/replay` (API anahtarı zorunlu)
-- [ ] A4 Testler: onaylı-kapılı görev yeniden oynatılamaz; çift oynatma yok; çıktı redakte; anahtarsız erişim yok
+- [x] A1 `company/dead_letter.py`, `store.requeue_failed_task` ve scheduler yeniden deneme mantığını oku (telegram_ops'a dokunma)
+- [x] A2 `company/ops.py`: `list_dead_letters` (redakte edilmiş, sır/PII yok) ve `replay_task` (yalnızca `approval_required=false`; onay gerektiren asla; denetim olayı yazar)
+- [x] A3 API: `GET /api/ops/dead-letters`, `POST /api/ops/dead-letters/{task_id}/replay` (API anahtarı zorunlu)
+- [x] A4 Testler: onaylı-kapılı görev yeniden oynatılamaz; çift oynatma yok; çıktı redakte; anahtarsız erişim yok
 
 ## Faz B — Yedekleme ve geri yükleme provası
 - [ ] B1 `company/backup.py`: görev/CRM/ürün/ödeme tablolarını JSONL + `manifest.json` (SHA-256, satır sayısı) olarak dışa aktar; sır sütunları asla yazılmaz
