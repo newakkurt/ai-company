@@ -54,7 +54,7 @@ Aynı anda yalnızca **tek queue consumer** çalışmalıdır. 15 Kasım 2026 ta
 
 - Render Environment: `AI_COMPANY_EMBEDDED_WORKER=true` (canlı servis bu modda çalışıyor; izinsiz kapatma).
 - Render embedded worker, Supabase kuyruğunu 15 saniyede bir kontrol eder.
-- GitHub Actions workflow'u her 5 dakikada bir çalışır ancak önce `/readyz` kontrolü yapar. Embedded worker açık/çalışır durumdaysa **görev işleme adımı atlanır**.
+- GitHub Actions worker workflow'u saatte bir çalışır (özel repo ücretsiz Actions kotasını korumak için) ve önce `/readyz` kontrolü yapar. Embedded worker açık/çalışır durumdaysa **görev işleme adımı atlanır**.
 - Actions yalnızca `/readyz` açıkça `worker.enabled=false` döndürürse yedek tüketici olarak en fazla bir görev işler. Readiness erişilemez veya belirsizse güvenlik için Actions görev işlemez.
 - Repository Actions Secrets, fallback modu kullanılacaksa gereklidir: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_DB_GATE_KEY` ve `GROQ_API_KEY` veya `GEMINI_API_KEY`.
 - Worker modunu değiştirmeden önce canlı `/readyz` ve Render ayarları kontrol edilmeli; iki consumer aynı anda çalıştırılmamalıdır.
