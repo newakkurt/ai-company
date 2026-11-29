@@ -11,7 +11,7 @@ on:
       - "company/**"
       - "requirements.txt"
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "17 * * * *" # hourly; conserve private-repository Actions minutes
 
 permissions:
   contents: read
