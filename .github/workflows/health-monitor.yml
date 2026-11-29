@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "23 */6 * * *" # every 6 hours; avoid burning private Actions minutes
   workflow_dispatch:
 
 permissions:
@@ -44,7 +44,7 @@ jobs:
           }
           last_reason = "No response received"
 
-          for attempt in range(20):
+          for attempt in range(3):
               try:
                   request = urllib.request.Request(
                       url,
@@ -119,8 +119,8 @@ jobs:
               except (urllib.error.URLError, TimeoutError, ValueError, RuntimeError) as exc:
                   last_reason = type(exc).__name__
 
-              if attempt < 19:
-                  time.sleep(30)
+              if attempt < 2:
+                  time.sleep(10)
 
           print(f"AI Company readiness: FAIL ({last_reason})", file=sys.stderr)
           sys.exit(1)
