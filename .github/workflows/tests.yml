@@ -10,9 +10,15 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same PR/branch supersedes the older run; main runs are never cancelled.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:

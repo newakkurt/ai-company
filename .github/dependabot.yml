@@ -1,0 +1,16 @@
+# Weekly update PRs. Production auto-deploys from main, so these arrive as normal PRs
+# (AGENTS.md: tests first, merge one at a time) and never merge themselves.
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    labels: ["dependencies"]
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    labels: ["dependencies"]
