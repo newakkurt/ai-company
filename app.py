@@ -388,6 +388,13 @@ def start_analysis(task_id: str):
         return {"task_id": task_id, "status": "completed"}
     if item["status"] == "failed":
         raise HTTPException(status_code=409, detail="Task failed; inspect persisted events before retrying.")
+    if item["approval_required"]:
+        # Pressing "Analizi başlat" is the owner's explicit approval for this one dry-run
+        # analysis. Without it the worker never claims the task (it only takes approval_required=false).
+        if not store.owner_enable_analysis_task(task_id, actor="owner"):
+            raise HTTPException(
+                status_code=409,
+                detail="Task cannot be enabled for analysis (not planned, not dry-run, or already processed).")
     return {"task_id": task_id, "status": "queued", "worker": worker_status()}
 
 
