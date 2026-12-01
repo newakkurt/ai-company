@@ -44,6 +44,19 @@ AUTOMATED_SENDER_RE = re.compile(
 URL_RE = re.compile(r"https?://[^\s<>\")]+", re.IGNORECASE)
 MAX_BODY_CHARS = 4000
 MAX_DRAFT_CHARS = 2000
+# A message whose draft keeps failing (provider outage, quota, poison input) used to be left
+# unread and retried every poll cycle forever, burning LLM quota. After this many attempts in a
+# process lifetime it is flagged for the owner instead. In-memory on purpose: bounded by restarts.
+MAX_DRAFT_ATTEMPTS = 3
+_MAX_TRACKED_FAILURES = 500
+_draft_failures: dict[str, int] = {}
+
+
+def _record_draft_failure(mail_key: str) -> int:
+    if mail_key not in _draft_failures and len(_draft_failures) >= _MAX_TRACKED_FAILURES:
+        _draft_failures.pop(next(iter(_draft_failures)))  # drop the oldest tracked message
+    _draft_failures[mail_key] = _draft_failures.get(mail_key, 0) + 1
+    return _draft_failures[mail_key]
 
 SIGNATURE = (
     "\n\n--\nNew Akkurt AI Company — otomatik yapay zekâ asistanı / automated AI assistant.\n"
@@ -318,9 +331,22 @@ def process_inbox(cfg=None, provider=None, imap_factory=None, smtp_factory=None,
 
             try:
                 body = draft_reply(provider, cfg, parsed)
-            except Exception as exc:  # noqa: BLE001 - leave unread so the next cycle retries
-                print(f"mailbox: draft failed; error_type={type(exc).__name__}", flush=True)
+            except Exception as exc:  # noqa: BLE001 - leave unread and retry, but only a few times
+                attempts = _record_draft_failure(mail_key)
+                print(f"mailbox: draft failed; error_type={type(exc).__name__}; "
+                      f"attempt={attempts}/{MAX_DRAFT_ATTEMPTS}", flush=True)
+                if attempts >= MAX_DRAFT_ATTEMPTS:
+                    _draft_failures.pop(mail_key, None)
+                    imap.store(num, "+FLAGS", "\\Flagged")
+                    stats["escalated"] += 1
+                    notifier(
+                        f"⚠️ Mail taslağı {MAX_DRAFT_ATTEMPTS} denemede hazırlanamadı; otomatik "
+                        "denemeler durduruldu, mail işaretlendi.\n"
+                        f"Kimden: {parsed['from']}\nKonu: {parsed['subject']}\n"
+                        f"Hata türü: {type(exc).__name__}"
+                    )
                 continue
+            _draft_failures.pop(mail_key, None)
 
             problem = None
             if not body or len(body) > MAX_DRAFT_CHARS:
