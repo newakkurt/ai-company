@@ -36,6 +36,18 @@ class TelegramIntakeTests(unittest.TestCase):
         self.assertEqual(tasks[0]["execution_mode"], "dry_run")
         self.bot.send_message.assert_called_once()
 
+    def test_replayed_telegram_update_does_not_create_duplicate_task(self):
+        update = {
+            "update_id": 987654321,
+            "message": {"chat": {"id": 12345}, "text": "/task Review the NetCmd roadmap"},
+        }
+        self.assertTrue(self.bot.handle_update(update))
+        self.assertTrue(self.bot.handle_update(update))
+        tasks = self.store.list_tasks()
+        self.assertEqual(len(tasks), 1)
+        self.assertEqual(tasks[0]["task_id"], "telegram-update-987654321")
+        self.assertIn("daha önce işlendi", self.bot.send_message.call_args_list[-1].args[1])
+
     def test_empty_task_does_not_create_record(self):
         self.bot.handle_update({
             "message": {"chat": {"id": 12345}, "text": "/task   "}
