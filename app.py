@@ -576,12 +576,10 @@ async def _handle_bmc_extra_purchase(event: dict, event_key: str, data: dict):
         if not ledger_exists:
             order_total = Decimal(str(data.get("amount", gross)))
             application_fee = Decimal(str(data.get("application_fee", "0") or "0"))
+            reported_fee = None
             if order_total > 0 and application_fee > 0:
-                platform_fee = (application_fee * gross / order_total).quantize(Decimal("0.01"))
-            else:
-                platform_fee = (gross * Decimal("0.05")).quantize(Decimal("0.01"))
-            processing_fee = (gross * Decimal("0.034") + Decimal("0.30")).quantize(Decimal("0.01"))
-            payout_fee = (gross * Decimal("0.005")).quantize(Decimal("0.01"))
+                reported_fee = (application_fee * gross / order_total).quantize(Decimal("0.01"))
+            platform_fee, processing_fee, payout_fee = estimate_fees(gross, reported_fee)
             product_code = str(mapping.get("product_code") or product_id)[:80]
             ledger_row = {
                 "event_id": item_event_key, "event_type": "extra_purchase.created",
@@ -632,6 +630,58 @@ def _load_bmc_product_level_map() -> dict:
     if not isinstance(value, dict):
         raise HTTPException(status_code=503, detail="BMC_PRODUCT_LEVEL_MAP must be a JSON object.")
     return value
+
+
+SUMMARY_PAGE_SIZE = 1000   # Supabase API max-rows defaults to 1000: larger pages are silently cut
+SUMMARY_ROW_CAP = 20000
+
+
+def _fetch_all_rows(table: str, order: str, cap: int = SUMMARY_ROW_CAP) -> tuple[list[dict], bool]:
+    """Page through a table so totals are not silently computed from a truncated slice.
+
+    Returns (rows, truncated). `truncated` is True when the safety cap stopped the scan.
+    """
+    rows: list[dict] = []
+    while len(rows) < cap:
+        want = min(SUMMARY_PAGE_SIZE, cap - len(rows))
+        batch = store._request(table, params={
+            "select": "*", "order": order, "limit": str(want), "offset": str(len(rows)),
+        })
+        if not isinstance(batch, list) or not batch:
+            return rows, False
+        rows.extend(batch)
+        if len(batch) < want:
+            return rows, False
+    return rows, True  # cap reached: totals may be incomplete (also when exactly `cap` rows exist)
+
+
+def _env_decimal(name: str, default: str) -> Decimal:
+    try:
+        value = Decimal(os.getenv(name, "").strip() or default)
+        return value if value >= 0 else Decimal(default)
+    except (InvalidOperation, ValueError):
+        return Decimal(default)
+
+
+def fee_assumptions() -> dict:
+    """Fee model used for ledger *estimates*; override per account via env (defaults = BMC list prices)."""
+    return {
+        "platform_fee_rate": _env_decimal("BMC_PLATFORM_FEE_RATE", "0.05"),
+        "processing_fee_rate": _env_decimal("BMC_PROCESSING_FEE_RATE", "0.034"),
+        "processing_fee_fixed": _env_decimal("BMC_PROCESSING_FEE_FIXED", "0.30"),
+        "payout_fee_rate": _env_decimal("BMC_PAYOUT_FEE_RATE", "0.005"),
+    }
+
+
+def estimate_fees(gross: Decimal, platform_fee: Decimal | None = None) -> tuple[Decimal, Decimal, Decimal]:
+    """(platform_fee, processing_fee, payout_fee), each rounded to cents. Estimates, not bank facts."""
+    model = fee_assumptions()
+    cents = Decimal("0.01")
+    if platform_fee is None:
+        platform_fee = (gross * model["platform_fee_rate"]).quantize(cents)
+    processing = (gross * model["processing_fee_rate"] + model["processing_fee_fixed"]).quantize(cents)
+    payout = (gross * model["payout_fee_rate"]).quantize(cents)
+    return platform_fee, processing, payout
 
 
 async def _deliver_product_entitlement(entitlement: dict, release: dict) -> str:
@@ -880,9 +930,7 @@ async def buymeacoffee_webhook(request: Request,
         return {"ok": True, "membership_status": "updated", "payment_recorded": False}
 
     gross = amount
-    platform_fee = (gross * Decimal("0.05")).quantize(Decimal("0.01"))
-    processing_fee = (gross * Decimal("0.034") + Decimal("0.30")).quantize(Decimal("0.01"))
-    payout_fee_estimate = (gross * Decimal("0.005")).quantize(Decimal("0.01"))
+    platform_fee, processing_fee, payout_fee_estimate = estimate_fees(gross)
     ledger_row = {
         "event_id": event_key, "event_type": event_type,
         "subscription_id": subscription_id, "product_code": product_code,
@@ -1003,15 +1051,9 @@ def payments_status():
 def payments_summary(months: int = 12):
     months = max(1, min(months, 24))
     try:
-        ledger = store._request("payment_ledger", params={
-            "select":"*", "order":"received_at.desc", "limit":"2000"
-        })
-        payouts = store._request("provider_payouts", params={
-            "select":"*", "order":"created_at.desc", "limit":"500"
-        })
-        settlements = store._request("bank_settlements", params={
-            "select":"*", "order":"received_at.desc", "limit":"500"
-        })
+        ledger, ledger_truncated = _fetch_all_rows("payment_ledger", "received_at.desc")
+        payouts, payouts_truncated = _fetch_all_rows("provider_payouts", "created_at.desc")
+        settlements, settlements_truncated = _fetch_all_rows("bank_settlements", "received_at.desc")
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Payment report unavailable: {type(exc).__name__}")
     from collections import defaultdict
@@ -1046,6 +1088,9 @@ def payments_summary(months: int = 12):
     return {
         "currency_note":"All totals are separated by currency; currencies are never added together.",
         "ledger_entries":len(ledger),
+        "truncated":{"ledger":ledger_truncated,"provider_payouts":payouts_truncated,
+                     "bank_settlements":settlements_truncated},
+        "fee_assumptions":{k:str(v) for k,v in fee_assumptions().items()},
         "totals_by_currency":{cur:{k:str(v.quantize(Decimal("0.01"))) for k,v in vals.items()}
                               for cur,vals in currency_totals.items()},
         "gross_recorded":by_currency(ledger,"gross_amount"),
