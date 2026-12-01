@@ -197,6 +197,8 @@ class SchedulerTests(unittest.TestCase):
         # The store ages tasks against the real clock, so age the failure against it too
         # (a fixed past date makes the task look days old and defeats the 24h wait).
         with self.store._connect() as db:
+            # The store compares against the real clock, so age relative to real time
+            # (a fixed 2026-11-16 timestamp silently turns into >24h old).
             db.execute(
                 "UPDATE tasks SET updated_at=? WHERE task_id=?",
                 ((datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(), task_id),
