@@ -197,7 +197,7 @@ class SchedulerTests(unittest.TestCase):
         with self.store._connect() as db:
             db.execute(
                 "UPDATE tasks SET updated_at=? WHERE task_id=?",
-                ((now - timedelta(hours=1)).isoformat(), task_id),
+                ((datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(), task_id),
             )
         with patch.dict(os.environ, {"GROQ_API_KEY": ""}):
             scheduler.seed_due_tasks(self.store, now=now + timedelta(hours=1))
