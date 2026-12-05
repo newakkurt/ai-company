@@ -80,7 +80,7 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
-          timeout 95m claude -p "CLAUDE.md ve TODO.md dosyalarını oku, kaldığın yerden devam et. Bittiğinde .gorev_tamamlandi dosyasını oluştur." --dangerously-skip-permissions || true
+          timeout 95m claude -p "CLAUDE.md ve TODO.md dosyalarını oku, kaldığın yerden devam et. Bittiğinde .gorev_tamamlandi dosyasını oluştur." --dangerously-skip-permissions 2>&1 | tee "$RUNNER_TEMP/claude.log" || true
 
       - name: Run tests (informational; sonucu özete yaz)
         if: steps.gate.outputs.run == 'true'
@@ -130,4 +130,14 @@ jobs:
               --title "Autonomous sales loop (Claude)" \
               --body "Otomatik ilerleme dalı. Birleştirmeden önce testlerin yeşil olduğunu ve AGENTS.md madde 5'i (birer birer birleştir, deploy 'live' olunca sonrakini) doğrulayın. Onay kapıları değiştirilmedi." \
               || echo "::warning::PR otomatik oluşturulamadı (Actions'ta 'Allow GitHub Actions to create pull requests' kapalı olabilir)."
+          fi
+
+      # Limit/süre dolması akışı kırmaz; kredi veya kimlik hatası ise yeşil görünmemeli.
+      # En sonda çalışır: varsa yapılan ilerleme önce dala kaydedilmiş olur.
+      - name: Fail on credit or authentication error
+        if: always() && steps.gate.outputs.run == 'true'
+        run: |
+          if grep -q -i -E '^(Credit balance is too low|Invalid API key|API Error: 401|OAuth token has expired)' "$RUNNER_TEMP/claude.log" 2>/dev/null; then
+            echo "::error::Claude çalışamadı: kredi veya kimlik hatası. ANTHROPIC_API_KEY / CLAUDE_CODE_OAUTH_TOKEN kontrol edin."
+            exit 1
           fi
