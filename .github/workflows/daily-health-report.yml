@@ -115,7 +115,7 @@ jobs:
         if: always()
         env:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || secrets.TELEGRAM_OWNER_CHAT_ID }}
+          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID || secrets.TELEGRAM_OWNER_CHAT_ID || secrets.TELEGRAM_ALLOWED_CHAT_IDS }}
           REPORT: ${{ steps.health.outputs.report }}
         run: |
           if [ -z "$BOT_TOKEN" ] || [ -z "$CHAT_ID" ] || [ -z "$REPORT" ]; then
@@ -125,8 +125,9 @@ jobs:
           python - <<'PY'
           import json, os, urllib.request
           token = os.environ["BOT_TOKEN"]
+          chat_id = os.environ["CHAT_ID"].split(",")[0].strip()
           payload = json.dumps({
-              "chat_id": os.environ["CHAT_ID"],
+              "chat_id": chat_id,
               "text": os.environ["REPORT"],
               "disable_web_page_preview": True,
           }).encode()
