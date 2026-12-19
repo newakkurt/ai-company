@@ -37,6 +37,7 @@ jobs:
           SUPABASE_DB_GATE_KEY: ${{ secrets.SUPABASE_DB_GATE_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_OWNER_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_ALLOWED_CHAT_IDS: ${{ secrets.TELEGRAM_ALLOWED_CHAT_IDS }}
           # Repository variable; set to "sales_only" to keep the owner chat limited to sales/approvals/alerts.
           TELEGRAM_NOTIFY_MODE: ${{ vars.TELEGRAM_NOTIFY_MODE }}
         run: python -m company.cli ceo-report --hours 24 --readyz-url https://ai-company-ferd.onrender.com/readyz --send
