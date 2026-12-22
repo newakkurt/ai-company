@@ -9,7 +9,7 @@ description = "Human-approved modular AI company orchestration scaffold"
 requires-python = ">=3.10"
 dependencies = [
   "fastapi==0.120.0",
-  "uvicorn[standard]==0.38.0",
+  "uvicorn[standard]==0.58.0",
 ]
 
 [project.scripts]
