@@ -16,6 +16,8 @@ If the five products are listed in BMC under Shop, configure `BMC_EXTRA_PRODUCT_
 ```
 
 If those items are membership tiers instead, use `BMC_PRODUCT_LEVEL_MAP`; the legacy `BMC_PRO_MEMBERSHIP_LEVEL_ID` / `BMC_PRO_PRODUCT_ID` / `BMC_PRO_PRICE_USD` settings remain available for a single membership tier.
+
+If the same tier also sells yearly, either set `BMC_PRO_YEARLY_PRICE_USD` (applies to every level) or add `yearly_price_usd` to that level's `BMC_PRODUCT_LEVEL_MAP` entry. Both the monthly and yearly USD amounts are then accepted for that level; any other amount or currency is still ignored and reported to the owner.
 ## Publish a product before selling it
 
 Generated releases are stored with status `review_required`. They cannot be downloaded by buyers until the owner:
