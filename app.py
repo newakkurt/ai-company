@@ -844,12 +844,20 @@ async def buymeacoffee_webhook(request: Request,
             store.record_payment_event(event_key, event_type, subscription_id)
             return {"ok": True, "ignored": "unmapped_product_level"}
         expected_price = Decimal(str(mapping.get("price_usd", os.getenv("BMC_PRO_PRICE_USD", "69"))))
+        allowed_prices = {expected_price}
+        yearly_raw = mapping.get("yearly_price_usd")
+        if yearly_raw in (None, ""):
+            yearly_raw = os.getenv("BMC_PRO_YEARLY_PRICE_USD", "").strip()
+        if yearly_raw not in (None, ""):
+            yearly_price = Decimal(str(yearly_raw))
+            if yearly_price > 0:
+                allowed_prices.add(yearly_price)
         amount = Decimal(str(data.get("amount", "0")))
     except (ValueError, InvalidOperation):
         raise HTTPException(status_code=400, detail="Invalid membership price or level.")
 
     currency = str(data.get("currency", "")).upper()
-    if currency != "USD" or amount != expected_price:
+    if currency != "USD" or amount not in allowed_prices:
         store.record_payment_event(event_key, event_type, subscription_id)
         await asyncio.to_thread(
             notify_unexpected_payment, event_type,
