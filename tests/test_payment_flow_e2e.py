@@ -155,6 +155,29 @@ class PaymentFlowTests(unittest.TestCase):
         self.unexpected.assert_called_once()  # owner is told about the price mismatch
         self.sale.assert_not_called()
 
+    def test_yearly_membership_price_is_accepted_when_configured(self):
+        self.seed_release("approved_for_sale")
+        with patch.dict(os.environ, {"BMC_PRO_YEARLY_PRICE_USD": "690"}):
+            yearly = self.post(membership_event(amount="690", event_id="9004"))
+            wrong = self.post(membership_event(amount="700", sub="sub-yearly-bad", event_id="9005"))
+        self.assertEqual(yearly["membership_status"], "active")
+        self.assertEqual(yearly["delivery_status"], "sent")
+        self.assertEqual(wrong["ignored"], "product_or_price_mismatch")
+        ledger = self.store.rows("payment_ledger")
+        self.assertEqual(len(ledger), 1)
+        self.assertEqual((ledger[0]["gross_amount"], ledger[0]["currency"]), ("690", "USD"))
+        self.sale.assert_called_once()
+        self.unexpected.assert_called_once()
+
+    def test_product_level_map_can_set_yearly_price(self):
+        self.seed_release("approved_for_sale")
+        level_map = json.dumps({"42": {"product_id": "prd-e2e", "price_usd": "69", "yearly_price_usd": "690"}})
+        with patch.dict(os.environ, {"BMC_PRODUCT_LEVEL_MAP": level_map, "BMC_PRO_YEARLY_PRICE_USD": ""}):
+            yearly = self.post(membership_event(amount="690", event_id="9006"))
+        self.assertEqual(yearly["membership_status"], "active")
+        self.assertEqual(yearly["delivery_status"], "sent")
+        self.assertEqual(self.store.rows("payment_ledger")[0]["gross_amount"], "690")
+
     def test_refund_is_ledgered_as_negative_and_revokes_entitlement(self):
         self.seed_release("approved_for_sale")
         self.post(membership_event())
